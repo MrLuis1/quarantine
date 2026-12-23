@@ -289,6 +289,7 @@ mod init {
         let host = commands::HostSetup {
             terminfo: Some(b"xterm-ghostty|ghostty,\n".to_vec()),
             starship_config: Some("/Users/me/.config/starship.toml".into()),
+            ..commands::HostSetup::default()
         };
         let engine = FakeEngine::new()
             .respond(version())
@@ -337,6 +338,114 @@ mod init {
         assert!(
             copy < guard,
             "personal setup must happen before the isolation check"
+        );
+    }
+
+    #[test]
+    fn neovim_matches_the_host_release_with_extras_and_clipboard() {
+        let mut config = Config::default();
+        config.personal.neovim = true;
+        config.personal.clipboard = true;
+        config.personal.nvim_extras = Config::parse(
+            "[personal]\nneovim = true\nnvim_extras = [\"lang.typescript\"]\n",
+            "t.toml".as_ref(),
+        )
+        .unwrap()
+        .personal
+        .nvim_extras;
+        let host = commands::HostSetup {
+            nvim_version: Some("v0.12.6".into()),
+            nvim_config: Some("/Users/me/.config/nvim".into()),
+            ..commands::HostSetup::default()
+        };
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit) // validate
+            .respond(Response::Unit) // create
+            .respond(Response::Unit) // start
+            .respond(exec(0, "")) // user provisioning finished
+            .respond(exec(0, "aarch64\n")) // uname -m
+            .respond(exec(0, "")) // install nvim
+            .respond(exec(0, "")) // mkdir ~/.config
+            .respond(exec(0, "/home/quarantine.guest")) // home
+            .respond(Response::Unit) // copy ~/.config/nvim
+            .respond(exec(0, "")) // extras
+            .respond(exec(0, "")) // clipboard file
+            .respond(exec(0, "")) // load clipboard
+            .respond(exec(0, "")) // Lazy restore
+            .respond(running_base())
+            .respond(exec(0, FIREWALL_OK))
+            .respond(exec(1, ""))
+            .respond(exec(1, ""))
+            .respond(Response::Unit); // stop
+        commands::init(&engine, Ui::new(), &config, &host, false).unwrap();
+        assert_eq!(engine.remaining(), 0);
+        let execs: Vec<(Vec<String>, Option<Vec<u8>>)> = engine
+            .calls()
+            .into_iter()
+            .filter_map(|c| match c {
+                Call::Exec { argv, stdin, .. } => Some((argv, stdin)),
+                _ => None,
+            })
+            .collect();
+        let install = execs
+            .iter()
+            .find(|(a, _)| a.iter().any(|x| x.contains("neovim/releases")))
+            .unwrap();
+        assert_eq!(
+            &install.0[install.0.len() - 2..],
+            ["v0.12.6", "arm64"],
+            "version and arch are arguments"
+        );
+        let extras = execs
+            .iter()
+            .find(|(a, _)| a.iter().any(|x| x.contains("jq --args")))
+            .unwrap();
+        assert_eq!(
+            extras.0.last().unwrap(),
+            "lazyvim.plugins.extras.lang.typescript"
+        );
+        let clipboard = execs
+            .iter()
+            .find(|(a, _)| a.iter().any(|x| x.contains("quarantine.lua")))
+            .unwrap();
+        assert!(
+            String::from_utf8(clipboard.1.clone().unwrap())
+                .unwrap()
+                .contains("osc52")
+        );
+        let lazy = execs
+            .iter()
+            .find(|(a, _)| a.iter().any(|x| x.contains("Lazy!")))
+            .unwrap();
+        assert!(lazy.0[2].contains("Lazy! restore") && !lazy.0[2].contains("sync"));
+        assert!(engine.calls().iter().any(|c| matches!(c, Call::CopyTo { guest_path, .. } if guest_path == "/home/quarantine.guest/.config/")));
+    }
+
+    #[test]
+    fn neovim_without_it_on_the_host_is_a_clear_error() {
+        let mut config = Config::default();
+        config.personal.neovim = true;
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(exec(0, ""));
+        let err = commands::init(
+            &engine,
+            Ui::new(),
+            &config,
+            &commands::HostSetup::default(),
+            false,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Neovim or ~/.config/nvim was not found"),
+            "{err}"
         );
     }
 

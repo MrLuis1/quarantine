@@ -16,6 +16,7 @@ use crate::ui::Ui;
 use super::{Error, Result};
 
 const ZSHRC: &str = include_str!("assets/zshrc");
+const NVIM_CLIPBOARD: &str = include_str!("assets/nvim-clipboard.lua");
 
 /// What the host offers to copy into the VM. Detected once; tests build it by hand.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -25,6 +26,10 @@ pub struct HostSetup {
     pub terminfo: Option<Vec<u8>>,
     /// The host Starship configuration file.
     pub starship_config: Option<PathBuf>,
+    /// The host Neovim configuration directory (`~/.config/nvim`).
+    pub nvim_config: Option<PathBuf>,
+    /// The host Neovim release, such as `v0.12.6`.
+    pub nvim_version: Option<String>,
 }
 
 impl HostSetup {
@@ -36,11 +41,42 @@ impl HostSetup {
             .map(PathBuf::from)
             .or_else(|| home.as_ref().map(|h| h.join(".config/starship.toml")))
             .filter(|p| p.is_file());
+        let nvim_config = home
+            .as_ref()
+            .map(|h| h.join(".config/nvim"))
+            .filter(|p| p.is_dir());
         Self {
             terminfo: terminfo_source(),
             starship_config,
+            nvim_config,
+            nvim_version: nvim_version(),
         }
     }
+}
+
+/// `v0.12.6` from the first line of `nvim --version` (`NVIM v0.12.6`), if it looks like a release.
+fn nvim_version() -> Option<String> {
+    let output = Command::new("nvim")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let version = text.lines().next()?.split_whitespace().nth(1)?.to_owned();
+    is_release(&version).then_some(version)
+}
+
+/// `vMAJOR.MINOR.PATCH` with digits only: safe to put in a download URL.
+fn is_release(version: &str) -> bool {
+    let Some(numbers) = version.strip_prefix('v') else {
+        return false;
+    };
+    let parts: Vec<&str> = numbers.split('.').collect();
+    parts.len() == 3
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
 
 /// `infocmp -x $TERM`, also looking inside Ghostty's bundle, for terminals Ubuntu does not ship.
@@ -159,6 +195,141 @@ pub(super) fn apply(
                 ui.warn("No Starship configuration found on this Mac; the default prompt is used");
             }
         }
+    }
+    if personal.neovim {
+        neovim(engine, ui, base, personal, host)?;
+    }
+    Ok(())
+}
+
+/// The host's Neovim release and configuration, with plugins at the commits of its
+/// `lazy-lock.json`, plus VM-only extras and clipboard.
+fn neovim(
+    engine: &dyn VmEngine,
+    ui: Ui,
+    base: &InstanceName,
+    personal: &PersonalConfig,
+    host: &HostSetup,
+) -> Result<()> {
+    let (Some(version), Some(config_dir)) = (&host.nvim_version, &host.nvim_config) else {
+        return Err(Error::Provisioning(
+            "personal.neovim is on, but Neovim or ~/.config/nvim was not found on this Mac"
+                .to_owned(),
+        ));
+    };
+    if !is_release(version) {
+        return Err(Error::Provisioning(format!(
+            "unexpected Neovim version {version:?}"
+        )));
+    }
+    let arch = match engine
+        .exec(base, &["uname", "-m"], None)?
+        .stdout
+        .trim_ascii()
+    {
+        b"aarch64" | b"arm64" => "arm64",
+        b"x86_64" => "x86_64",
+        other => {
+            return Err(Error::Provisioning(format!(
+                "unsupported guest architecture {:?}",
+                String::from_utf8_lossy(other)
+            )));
+        }
+    };
+
+    ui.step(&format!(
+        "Installing Neovim {version} (same release as this Mac)"
+    ));
+    let install = "set -e\n\
+        curl -fsSL -o /tmp/nvim.tar.gz \"https://github.com/neovim/neovim/releases/download/$1/nvim-linux-$2.tar.gz\"\n\
+        rm -rf /opt/nvim && mkdir -p /opt/nvim\n\
+        tar -xzf /tmp/nvim.tar.gz -C /opt/nvim --strip-components=1\n\
+        ln -sf /opt/nvim/bin/nvim /usr/local/bin/nvim\n\
+        rm -f /tmp/nvim.tar.gz\n";
+    run(
+        engine,
+        base,
+        "install Neovim",
+        &["sudo", "-n", "sh", "-c", install, "sh", version, arch],
+        None,
+    )?;
+
+    ui.step("Copying your Neovim configuration");
+    run(
+        engine,
+        base,
+        "create ~/.config",
+        &["sh", "-c", "mkdir -p \"$HOME/.config\""],
+        None,
+    )?;
+    let home = super::sandbox::guest_home(engine, base)?;
+    engine.copy_to(base, config_dir, &format!("{home}/.config/"))?;
+
+    vm_only_settings(engine, ui, base, personal)?;
+
+    ui.step("Installing your plugins at the versions in lazy-lock.json");
+    // `restore`, never `sync`: sync would update past the lockfile (a lab lesson).
+    let plugins = engine.exec(
+        base,
+        &["bash", "-c", "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvim --headless '+Lazy! restore' '+Lazy! install' +qa"],
+        None,
+    )?;
+    if !plugins.success() {
+        ui.warn(
+            "Some Neovim plugins could not be installed now; they will install on first launch",
+        );
+    }
+    Ok(())
+}
+
+/// `nvim_extras` and `clipboard`: changes made only to the VM's copy of the configuration.
+fn vm_only_settings(
+    engine: &dyn VmEngine,
+    ui: Ui,
+    base: &InstanceName,
+    personal: &PersonalConfig,
+) -> Result<()> {
+    if !personal.nvim_extras.is_empty() {
+        ui.step("Enabling LazyVim extras inside the VM");
+        // jq reads the file on stdin: with --args, a file name would be taken as an argument.
+        let script = "cd \"$HOME/.config/nvim\"\n\
+            [ -f lazyvim.json ] || echo '{}' > lazyvim.json\n\
+            jq --args '.extras = ((.extras // []) + $ARGS.positional | unique)' \"$@\" < lazyvim.json > lazyvim.json.tmp\n\
+            [ -s lazyvim.json.tmp ] && mv lazyvim.json.tmp lazyvim.json\n";
+        let extras: Vec<String> = personal
+            .nvim_extras
+            .iter()
+            .map(|e| format!("lazyvim.plugins.extras.{}", e.as_str()))
+            .collect();
+        let mut argv = vec!["sh", "-c", script, "sh"];
+        argv.extend(extras.iter().map(String::as_str));
+        run(engine, base, "enable the LazyVim extras", &argv, None)?;
+    }
+
+    if personal.clipboard {
+        ui.step("Enabling the clipboard (VM to Mac only)");
+        run(
+            engine,
+            base,
+            "write the clipboard settings",
+            &[
+                "sh",
+                "-c",
+                "mkdir -p \"$HOME/.config/nvim/lua/config\" && cat > \"$HOME/.config/nvim/lua/config/quarantine.lua\"",
+            ],
+            Some(NVIM_CLIPBOARD.as_bytes()),
+        )?;
+        run(
+            engine,
+            base,
+            "load the clipboard settings",
+            &[
+                "sh",
+                "-c",
+                "f=\"$HOME/.config/nvim/lua/config/options.lua\"; grep -q 'config.quarantine' \"$f\" 2>/dev/null || printf '\\npcall(require, \"config.quarantine\") -- quarantine VM only\\n' >> \"$f\"",
+            ],
+            None,
+        )?;
     }
     Ok(())
 }

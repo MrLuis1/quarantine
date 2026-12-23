@@ -66,9 +66,10 @@ Nothing personal is copied unless you turn it on. `clipboard` and `nvim_extras` 
 The personal setup is applied to the base VM by `quarantine init` and recorded in it, so
 `quarantine doctor` warns when you change it and the base needs `quarantine init --rebuild`.
 
-Status: `shell` and `starship` are applied (verified on a real VM: zsh login shell in the
-repository, your `starship.toml`). `neovim`, `nvim_extras` and `clipboard` are validated but not
-applied yet.
+Status: every personal option is applied (verified on a real VM). With `neovim = true` the VM gets
+the same Neovim release as your Mac and your plugins at the commits in your `lazy-lock.json`
+(restored, never updated); `nvim_extras` are added only to the VM's copy of `lazyvim.json`; language
+servers that LazyVim installs through Mason download on first use inside the VM.
 
 Always set up, not configurable because it is harmless: `eza` listings (`ls`, `la`, `ll`,
 `tree`) and your terminal's description (terminfo, e.g. for Ghostty) so `clear` and colors work.
