@@ -73,3 +73,23 @@ fn password_stdin_without_input_is_rejected_clearly() {
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(stderr.contains("stdin is empty"), "{stderr}");
 }
+
+#[test]
+fn qtine_is_the_same_program_under_a_short_name() {
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_qtine"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.contains("Usage: qtine <COMMAND>"), "{text}");
+    assert!(text.contains("doctor") && text.contains("new"), "{text}");
+    let version = std::process::Command::new(env!("CARGO_BIN_EXE_qtine"))
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout).trim(),
+        format!("quarantine {}", env!("CARGO_PKG_VERSION"))
+    );
+}

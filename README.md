@@ -37,7 +37,8 @@ git clone https://github.com/<owner>/quarantine && cd quarantine
 cargo install --path . --locked
 ```
 
-This puts `quarantine` in `~/.cargo/bin`, which rustup adds to your `PATH`.
+This puts `quarantine` and its short alias `qtine` in `~/.cargo/bin`, which rustup adds to your
+`PATH`. Both are the same program: `qtine new <url>` is `quarantine new <url>`.
 
 ## Usage
 
