@@ -15,6 +15,9 @@ fn main() -> ExitCode {
     let ui = Ui::new();
     let engine = Limactl::default();
     let result = match cli.command {
+        Command::Init { rebuild } => {
+            commands::load_config().and_then(|config| commands::init(&engine, ui, &config, rebuild))
+        }
         Command::List => commands::list(&engine, &mut io::stdout().lock()),
         Command::Stop { name } => commands::stop(&engine, &ui, &name),
         Command::Rm { name, yes } => commands::rm(&engine, &ui, &TerminalPrompt, &name, yes),

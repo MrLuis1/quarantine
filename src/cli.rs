@@ -17,6 +17,12 @@ pub struct Cli {
 /// The available commands.
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Build the base VM every sandbox is cloned from (once; again after changing the config).
+    Init {
+        /// Delete and rebuild an existing base VM. Sandboxes are not affected.
+        #[arg(long)]
+        rebuild: bool,
+    },
     /// List the base VM and every sandbox with its status.
     #[command(visible_alias = "ls")]
     List,

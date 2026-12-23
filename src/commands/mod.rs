@@ -3,6 +3,7 @@
 //! Commands receive the VM engine, a [`Prompt`] and an output writer, so they can be exercised
 //! with the scripted engine and never need a real VM or terminal in tests.
 
+mod init;
 mod names;
 
 use std::io::{self, Write};
@@ -10,6 +11,7 @@ use std::io::{self, Write};
 use crate::lima::{self, InstanceStatus, VmEngine};
 use crate::ui::{Prompt, Ui};
 
+pub use init::init;
 pub use names::{
     BASE_INSTANCE, BASE_NAME, INSTANCE_PREFIX, MAX_NAME_LEN, base_instance, display_name,
     sandbox_instance,
@@ -45,6 +47,12 @@ pub enum Error {
     /// The user declined.
     #[error("cancelled")]
     Cancelled,
+    /// `init` found an existing base VM.
+    #[error("the base VM already exists; rebuild it with `quarantine init --rebuild`")]
+    BaseExists,
+    /// The first-boot setup of a VM failed.
+    #[error("provisioning failed: {0}")]
+    Provisioning(String),
     /// Terminal or output I/O failed.
     #[error(transparent)]
     Io(#[from] io::Error),
@@ -141,6 +149,29 @@ pub fn rm(
     engine.delete(&instance)?;
     ui.ok(&format!("{name} deleted"));
     Ok(())
+}
+
+/// Loads and validates the user configuration from its default location.
+///
+/// # Errors
+///
+/// [`Error::Config`] when the host limits cannot be read or the file is invalid.
+pub fn load_config() -> Result<crate::config::Config> {
+    let host = crate::config::HostLimits::detect()?;
+    let path = crate::config::default_path_from_env()?;
+    Ok(crate::config::load(&path, &host)?)
+}
+
+/// The instance, or `None` if Lima does not know it.
+fn find_instance(
+    engine: &dyn VmEngine,
+    instance: &lima::InstanceName,
+) -> Result<Option<lima::Instance>> {
+    match engine.instance(instance) {
+        Ok(found) => Ok(Some(found)),
+        Err(lima::Error::InstanceNotFound { .. }) => Ok(None),
+        Err(other) => Err(other.into()),
+    }
 }
 
 fn find(

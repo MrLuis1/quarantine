@@ -205,3 +205,154 @@ fn engine_failures_reach_the_caller() {
     let err = commands::list(&engine, &mut Vec::new()).unwrap_err();
     assert!(matches!(err, Error::Engine(_)), "{err:?}");
 }
+
+mod init {
+    use super::*;
+    use quarantine::config::Config;
+    use quarantine::lima::{ExecOutput, Version};
+    use quarantine::template;
+
+    const FIREWALL_OK: &str = "table inet quarantine_fw {\n\t\tip daddr { 1.1.1.1, 9.9.9.9 } udp dport 53 accept\n\t\tudp dport 53 reject\n\t\ttcp dport 53 reject\n\t\tip daddr { 192.168.0.0/16 } reject\n}\n";
+
+    fn exec(code: i32, stdout: &str) -> Response {
+        Response::Exec(ExecOutput {
+            code: Some(code),
+            stdout: stdout.into(),
+            stderr: Vec::new(),
+        })
+    }
+
+    fn running_base() -> Response {
+        let config: serde_json::Value =
+            serde_json::from_str(&template::render(&Config::default())).unwrap();
+        let line = serde_json::json!({ "name": "quarantine-base", "status": "Running", "dir": "/tmp/b", "config": config });
+        Response::List(parse_list_json(&line.to_string()).unwrap())
+    }
+
+    fn version() -> Response {
+        Response::Version(Version::parse("limactl version 2.3.1").unwrap())
+    }
+
+    /// Everything after the existence check, for a healthy first boot.
+    fn healthy_build(engine: FakeEngine) -> FakeEngine {
+        engine
+            .respond(Response::Unit) // validate
+            .respond(Response::Unit) // create
+            .respond(Response::Unit) // start
+            .respond(exec(0, "")) // user provisioning finished
+            .respond(running_base()) // policy: instance lookup
+            .respond(exec(0, FIREWALL_OK))
+            .respond(exec(1, "")) // findmnt: nothing mounted
+            .respond(exec(1, "")) // printenv: no agent
+            .respond(Response::Unit) // stop
+    }
+
+    #[test]
+    fn builds_verifies_and_stops_the_base() {
+        let engine = healthy_build(FakeEngine::new().respond(version()).respond(listed(&[])));
+        commands::init(&engine, Ui::new(), &Config::default(), false).unwrap();
+        let calls = engine.calls();
+        let created = calls.iter().find_map(|c| match c {
+            Call::Create {
+                name,
+                template_yaml,
+            } => Some((name.clone(), template_yaml.clone())),
+            _ => None,
+        });
+        let (name, yaml) = created.expect("the base was created");
+        assert_eq!(name, iname("quarantine-base"));
+        assert!(yaml.contains("\"hostLoopback\": false"), "{yaml}");
+        assert_eq!(calls.last(), Some(&Call::Stop(iname("quarantine-base"))));
+        assert_eq!(engine.remaining(), 0);
+    }
+
+    #[test]
+    fn an_existing_base_is_kept_without_rebuild() {
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[("quarantine-base", "Stopped")]));
+        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        assert!(matches!(err, Error::BaseExists), "{err:?}");
+        assert!(err.to_string().contains("quarantine init --rebuild"));
+        assert_eq!(engine.calls().len(), 2, "nothing created or deleted");
+    }
+
+    #[test]
+    fn rebuild_deletes_the_old_base_first() {
+        let engine = healthy_build(
+            FakeEngine::new()
+                .respond(version())
+                .respond(listed(&[("quarantine-base", "Stopped")]))
+                .respond(Response::Unit), // delete
+        );
+        commands::init(&engine, Ui::new(), &Config::default(), true).unwrap();
+        assert_eq!(engine.calls()[2], Call::Delete(iname("quarantine-base")));
+    }
+
+    #[test]
+    fn a_failed_first_boot_explains_how_to_inspect_and_retry() {
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .fail(quarantine::lima::Error::CommandFailed {
+                command: "limactl start".into(),
+                code: Some(1),
+                stderr: "probe failed".into(),
+            });
+        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        let msg = err.to_string();
+        assert!(matches!(err, Error::Provisioning(_)), "{err:?}");
+        assert!(
+            msg.contains("cloud-init-output.log") && msg.contains("quarantine init --rebuild"),
+            "{msg}"
+        );
+    }
+
+    #[test]
+    fn unfinished_user_setup_is_a_provisioning_error() {
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(exec(1, ""));
+        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        assert!(err.to_string().contains("per-user setup"), "{err}");
+    }
+
+    #[test]
+    fn a_base_that_is_not_isolated_is_refused_and_left_for_inspection() {
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(exec(0, ""))
+            .respond(running_base())
+            .respond(exec(1, "")) // firewall missing
+            .respond(exec(1, ""))
+            .respond(exec(1, ""));
+        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        assert!(matches!(err, Error::Policy(_)), "{err:?}");
+        assert!(err.to_string().contains("egress firewall loaded"), "{err}");
+        assert!(
+            !engine
+                .calls()
+                .contains(&Call::Stop(iname("quarantine-base")))
+        );
+    }
+
+    #[test]
+    fn an_old_lima_is_rejected_before_anything_is_created() {
+        let engine = FakeEngine::new().respond(Response::Version(
+            Version::parse("limactl version 2.2.0").unwrap(),
+        ));
+        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        assert!(err.to_string().contains("2.3.0"), "{err}");
+        assert_eq!(engine.calls().len(), 1);
+    }
+}
