@@ -979,3 +979,40 @@ mod doctor {
         assert!(out.contains("✗ Lima 2.2.0 is not supported"), "{out}");
     }
 }
+
+mod doctor_unknown {
+    use super::*;
+    use quarantine::config::Config;
+    use quarantine::lima::Version;
+    use std::path::Path;
+
+    #[test]
+    fn an_unverifiable_running_vm_is_reported_as_unknown_not_weak() {
+        let running = instance("quarantine-repo", "Running");
+        let engine = FakeEngine::new()
+            .respond(Response::Version(
+                Version::parse("limactl version 2.3.1").unwrap(),
+            ))
+            .respond(Response::List(vec![running]))
+            .fail(quarantine::lima::Error::CommandFailed {
+                command: "limactl list".into(),
+                code: Some(1),
+                stderr: "transient".into(),
+            });
+        let mut out = Vec::new();
+        let result = commands::doctor(
+            &engine,
+            &mut out,
+            Path::new("/nonexistent"),
+            Ok(Config::default()),
+        );
+        let out = String::from_utf8(out).unwrap();
+        assert!(matches!(result, Err(Error::Unhealthy(1))), "{result:?}");
+        assert!(
+            out.contains("✗ sandbox repo: could not verify its isolation:")
+                && out.contains("transient"),
+            "{out}"
+        );
+        assert!(!out.contains("NOT isolated"), "{out}");
+    }
+}

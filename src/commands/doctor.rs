@@ -169,7 +169,13 @@ fn check_isolation(
                 .failures()
                 .map(|(c, why)| format!("{}: {why}", c.description()))
                 .collect(),
-            Err(err) => vec![err.to_string()],
+            Err(err) => {
+                // The state is unknown, not proven weak: say so (it still counts as a failure).
+                return report.line(
+                    Level::Fail,
+                    &format!("{label}: could not verify its isolation: {err}"),
+                );
+            }
         }
     } else {
         policy::check_config(&instance.config)
