@@ -34,6 +34,20 @@ folders, no keys, no credentials, no access to your local network or to your com
 services. If something malicious runs, it finds an empty machine, and deleting the sandbox
 removes it. See [THREAT_MODEL.md](THREAT_MODEL.md) for what is and is not protected.
 
+## What quarantine does not promise
+
+quarantine **reduces** the risk; it does **not** make you unhackable. Running someone else's
+code is never completely safe, even in a VM:
+
+- A flaw in the virtualization layer could let code escape the VM. It is rare, but possible.
+- Code that becomes root inside the VM can disable its firewall and reach your local network.
+- Anything you take out of the VM (files, copied text, a push with real credentials) leaves the
+  protection behind.
+- An app you open in your browser runs its JavaScript there.
+
+Use it as one layer of protection, keep your system and tools updated, and read
+[THREAT_MODEL.md](THREAT_MODEL.md) to know exactly where the limits are.
+
 ## Status
 
 Pre-release (v0.1). macOS on Apple Silicon and Intel. Linux and Windows hosts are planned.
