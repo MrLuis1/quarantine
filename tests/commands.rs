@@ -235,8 +235,12 @@ mod init {
 
     /// Everything after the existence check, for a healthy first boot.
     fn healthy_build(engine: FakeEngine) -> FakeEngine {
+        healthy_after_validate(engine.respond(Response::Unit)) // validate
+    }
+
+    /// Everything after the template validation (and an optional delete).
+    fn healthy_after_validate(engine: FakeEngine) -> FakeEngine {
         engine
-            .respond(Response::Unit) // validate
             .respond(Response::Unit) // create
             .respond(Response::Unit) // start
             .respond(exec(0, "")) // user provisioning finished
@@ -278,15 +282,36 @@ mod init {
     }
 
     #[test]
-    fn rebuild_deletes_the_old_base_first() {
-        let engine = healthy_build(
+    fn rebuild_validates_then_deletes_the_old_base() {
+        let engine = healthy_after_validate(
             FakeEngine::new()
                 .respond(version())
                 .respond(listed(&[("quarantine-base", "Stopped")]))
+                .respond(Response::Unit) // validate
                 .respond(Response::Unit), // delete
         );
         commands::init(&engine, Ui::new(), &Config::default(), true).unwrap();
-        assert_eq!(engine.calls()[2], Call::Delete(iname("quarantine-base")));
+        assert!(matches!(engine.calls()[2], Call::Validate { .. }));
+        assert_eq!(engine.calls()[3], Call::Delete(iname("quarantine-base")));
+    }
+
+    #[test]
+    fn rebuild_with_an_invalid_template_keeps_the_old_base() {
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[("quarantine-base", "Stopped")]))
+            .fail(quarantine::lima::Error::CommandFailed {
+                command: "limactl validate".into(),
+                code: Some(1),
+                stderr: "bad template".into(),
+            });
+        let err = commands::init(&engine, Ui::new(), &Config::default(), true).unwrap_err();
+        assert!(err.to_string().contains("bad template"), "{err}");
+        assert!(
+            !engine
+                .calls()
+                .contains(&Call::Delete(iname("quarantine-base")))
+        );
     }
 
     #[test]

@@ -22,27 +22,40 @@ pub fn init(engine: &dyn VmEngine, ui: Ui, config: &Config, rebuild: bool) -> Re
     ui.ok(&format!("Lima {version}"));
 
     let base = base_instance()?;
-    if find_instance(engine, &base)?.is_some() {
-        if !rebuild {
-            return Err(Error::BaseExists);
-        }
+    let exists = find_instance(engine, &base)?.is_some();
+    if exists && !rebuild {
+        return Err(Error::BaseExists);
+    }
+
+    // Validate before touching an existing base, so a bad template never leaves you without one.
+    let rendered = template::render(config);
+    engine.validate(&rendered)?;
+    if exists {
         ui.step("Deleting the current base VM (sandboxes are not affected)");
         engine.delete(&base)?;
     }
-
-    let rendered = template::render(config);
-    engine.validate(&rendered)?;
     ui.step("Creating the base VM");
     engine.create(&base, &rendered)?;
 
     ui.step("Starting and provisioning it (the first time takes a few minutes)");
-    if let Err(err) = engine.start(&base) {
-        return Err(provisioning_failed(&base, &err.to_string()));
-    }
-    check_user_provisioning(engine, &base)?;
-
-    ui.step("Checking its isolation");
-    let report = policy::ensure_isolated(engine, &base, Role::Base)?;
+    let verified = engine
+        .start(&base)
+        .map_err(|err| provisioning_failed(&base, &err.to_string()))
+        .and_then(|()| check_user_provisioning(engine, &base))
+        .and_then(|()| {
+            ui.step("Checking its isolation");
+            Ok(policy::ensure_isolated(engine, &base, Role::Base)?)
+        });
+    let report = match verified {
+        Ok(report) => report,
+        Err(err) => {
+            ui.warn(&format!(
+                "The base VM is left as is for inspection and may still be running; \
+                 stop it with `limactl stop {base}` or retry with `quarantine init --rebuild`"
+            ));
+            return Err(err);
+        }
+    };
     ui.ok(&format!(
         "Isolation verified ({} checks)",
         report.findings.len()
@@ -56,15 +69,17 @@ pub fn init(engine: &dyn VmEngine, ui: Ui, config: &Config, rebuild: bool) -> Re
 
 /// The per-user setup (Node, Python, Docker) must have finished and not failed.
 fn check_user_provisioning(engine: &dyn VmEngine, base: &lima::InstanceName) -> Result<()> {
-    let status = engine.exec(
-        base,
-        &[
-            "sh",
-            "-c",
-            "test ! -e \"$HOME/.quarantine/user-failed\" && test -f \"$HOME/.quarantine/user-done\"",
-        ],
-        None,
-    )?;
+    let status = engine
+        .exec(
+            base,
+            &[
+                "sh",
+                "-c",
+                "test ! -e \"$HOME/.quarantine/user-failed\" && test -f \"$HOME/.quarantine/user-done\"",
+            ],
+            None,
+        )
+        .map_err(|err| provisioning_failed(base, &err.to_string()))?;
     if status.success() {
         Ok(())
     } else {
