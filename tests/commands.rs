@@ -424,6 +424,52 @@ mod init {
     }
 
     #[test]
+    fn a_failed_plugin_restore_fails_init() {
+        let mut config = Config::default();
+        config.personal.neovim = true;
+        let host = commands::HostSetup {
+            nvim_version: Some("v0.12.6".into()),
+            nvim_config: Some("/Users/me/.config/nvim".into()),
+            ..commands::HostSetup::default()
+        };
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(exec(0, ""))
+            .respond(exec(0, "x86_64\n"))
+            .respond(exec(0, ""))
+            .respond(exec(0, ""))
+            .respond(exec(0, "/home/quarantine.guest"))
+            .respond(Response::Unit)
+            .respond(Response::Exec(ExecOutput {
+                code: Some(1),
+                stdout: Vec::new(),
+                stderr: b"network down".to_vec(),
+            }));
+        let err = commands::init(&engine, Ui::new(), &config, &host, false).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("could not restore your Neovim plugins")
+                && err.to_string().contains("network down"),
+            "{err}"
+        );
+        let install = engine.calls().into_iter().find_map(|c| match c {
+            Call::Exec { argv, .. } if argv.iter().any(|a| a.contains("neovim/releases")) => {
+                Some(argv)
+            }
+            _ => None,
+        });
+        assert_eq!(
+            install.unwrap().last().unwrap(),
+            "x86_64",
+            "Intel guests get the x86_64 build"
+        );
+    }
+
+    #[test]
     fn neovim_without_it_on_the_host_is_a_clear_error() {
         let mut config = Config::default();
         config.personal.neovim = true;

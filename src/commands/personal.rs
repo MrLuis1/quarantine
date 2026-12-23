@@ -274,10 +274,12 @@ fn neovim(
         &["bash", "-c", "[ -s \"$HOME/.nvm/nvm.sh\" ] && . \"$HOME/.nvm/nvm.sh\"; nvim --headless '+Lazy! restore' '+Lazy! install' +qa"],
         None,
     )?;
+    // The VM must match the host's lockfile (S8): a failed restore is an error, not a warning.
     if !plugins.success() {
-        ui.warn(
-            "Some Neovim plugins could not be installed now; they will install on first launch",
-        );
+        return Err(Error::Provisioning(format!(
+            "could not restore your Neovim plugins to lazy-lock.json: {}",
+            String::from_utf8_lossy(&plugins.stderr).trim()
+        )));
     }
     Ok(())
 }
@@ -292,7 +294,8 @@ fn vm_only_settings(
     if !personal.nvim_extras.is_empty() {
         ui.step("Enabling LazyVim extras inside the VM");
         // jq reads the file on stdin: with --args, a file name would be taken as an argument.
-        let script = "cd \"$HOME/.config/nvim\"\n\
+        let script = "set -e\n\
+            cd \"$HOME/.config/nvim\"\n\
             [ -f lazyvim.json ] || echo '{}' > lazyvim.json\n\
             jq --args '.extras = ((.extras // []) + $ARGS.positional | unique)' \"$@\" < lazyvim.json > lazyvim.json.tmp\n\
             [ -s lazyvim.json.tmp ] && mv lazyvim.json.tmp lazyvim.json\n";
