@@ -21,13 +21,16 @@ pub const GUEST_USER: &str = "quarantine";
 /// Oldest Lima release that supports every setting used here (`networkOpts.hostLoopback`).
 pub const MINIMUM_LIMA_VERSION: &str = "2.3.0";
 
-/// nftables table created by the LAN firewall.
+/// nftables table created by the egress firewall.
 pub const FIREWALL_TABLE: &str = "quarantine_fw";
 
-const FIREWALL_SCRIPT: &str = include_str!("scripts/firewall.sh");
+/// The egress firewall script, exposed so tests can render its ruleset on the host.
+pub const FIREWALL_SCRIPT: &str = include_str!("scripts/firewall.sh");
+
 const SUDO_POLICY_SCRIPT: &str = include_str!("scripts/sudo-policy.sh");
 const SYSTEM_SCRIPT: &str = include_str!("scripts/system.sh");
 const USER_SCRIPT: &str = include_str!("scripts/user.sh");
+const PROBE_SCRIPT: &str = include_str!("scripts/probe.sh");
 
 /// Renders the base VM template for `config` as a JSON document Lima accepts as YAML.
 #[must_use]
@@ -66,8 +69,7 @@ pub fn render(config: &Config) -> String {
             { "mode": "user", "script": USER_SCRIPT },
         ],
         "probes": [{
-            "script": "#!/bin/bash\nset -eu\ntimeout 900s bash -c \
-                       'until [ -f /var/lib/quarantine/system-done ]; do sleep 5; done'\n",
+            "script": PROBE_SCRIPT,
             "hint": "See /var/log/cloud-init-output.log in the guest",
         }],
     });

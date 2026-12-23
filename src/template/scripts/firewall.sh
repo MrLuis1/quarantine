@@ -6,7 +6,11 @@
 # Inputs (Lima params): QUARANTINE_BLOCK_LAN, QUARANTINE_DNS_V4, QUARANTINE_DNS_V6.
 set -eu -o pipefail
 
-command -v nft >/dev/null || { apt-get update -qq && apt-get install -y -qq nftables; }
+# QUARANTINE_FIREWALL_PRINT=1 prints the ruleset and exits (used by the host-side tests).
+print_only="${QUARANTINE_FIREWALL_PRINT:-}"
+if [ -z "$print_only" ]; then
+  command -v nft >/dev/null || { apt-get update -qq && apt-get install -y -qq nftables; }
+fi
 
 join() { local IFS=,; echo "$*"; }
 # shellcheck disable=SC2086 # word splitting of the space-separated lists is intended
@@ -14,7 +18,7 @@ v4="$(join ${PARAM_QUARANTINE_DNS_V4:-})"
 # shellcheck disable=SC2086
 v6="$(join ${PARAM_QUARANTINE_DNS_V6:-})"
 
-{
+rules() {
   echo '#!/usr/sbin/nft -f'
   echo 'table inet quarantine_fw'
   echo 'delete table inet quarantine_fw'
@@ -40,7 +44,13 @@ v6="$(join ${PARAM_QUARANTINE_DNS_V6:-})"
   fi
   echo '  }'
   echo '}'
-} > /etc/nftables.conf
+}
+
+if [ -n "$print_only" ]; then
+  rules
+  exit 0
+fi
+rules > /etc/nftables.conf
 
 systemctl enable nftables.service >/dev/null 2>&1 || true
 nft -f /etc/nftables.conf

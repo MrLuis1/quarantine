@@ -142,3 +142,94 @@ fn real_lima_accepts_the_template() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Renders the firewall ruleset on the host by running the real script in print mode.
+fn firewall_rules(block_lan: bool, dns_v4: &str, dns_v6: &str) -> String {
+    use std::io::Write as _;
+    let vars = [
+        ("QUARANTINE_FIREWALL_PRINT", "1"),
+        (
+            "PARAM_QUARANTINE_BLOCK_LAN",
+            if block_lan { "true" } else { "false" },
+        ),
+        ("PARAM_QUARANTINE_DNS_V4", dns_v4),
+        ("PARAM_QUARANTINE_DNS_V6", dns_v6),
+    ];
+    let mut child = Command::new("bash")
+        .arg("-s")
+        .envs(vars)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(template::FIREWALL_SCRIPT.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn position(rules: &str, needle: &str) -> usize {
+    rules
+        .find(needle)
+        .unwrap_or_else(|| panic!("missing {needle:?} in:\n{rules}"))
+}
+
+#[test]
+fn firewall_blocks_lan_and_restricts_dns_in_order() {
+    let rules = firewall_rules(true, "1.1.1.1 9.9.9.9", "");
+    let dns_ok = position(&rules, "ip daddr { 1.1.1.1,9.9.9.9 } udp dport 53 accept");
+    let dns_reject = position(&rules, "udp dport 53 reject");
+    let lan_reject = position(&rules, "192.168.0.0/16");
+    assert!(dns_ok < dns_reject && dns_reject < lan_reject, "{rules}");
+    assert!(rules.contains("ip6 daddr { fc00::/7, fe80::/10, ff00::/8 } reject"));
+    assert!(
+        !rules.contains("ip6 daddr {  }") && !rules.contains("ip daddr {  }"),
+        "{rules}"
+    );
+}
+
+#[test]
+fn firewall_without_block_lan_still_restricts_dns() {
+    let rules = firewall_rules(false, "1.1.1.1", "");
+    assert!(
+        rules.contains("ip daddr { 1.1.1.1 } tcp dport 53 accept"),
+        "{rules}"
+    );
+    assert!(rules.contains("udp dport 53 reject") && rules.contains("tcp dport 53 reject"));
+    assert!(
+        !rules.contains("192.168.0.0/16") && !rules.contains("fc00::/7"),
+        "{rules}"
+    );
+}
+
+#[test]
+fn firewall_handles_ipv6_only_resolvers() {
+    let rules = firewall_rules(true, "", "2606:4700:4700::1111");
+    assert!(
+        rules.contains("ip6 daddr { 2606:4700:4700::1111 } udp dport 53 accept"),
+        "{rules}"
+    );
+    assert!(!rules.contains("ip daddr {  }"), "{rules}");
+}
+
+#[test]
+fn readiness_probe_fails_fast_on_provisioning_failure() {
+    let t = rendered(&Config::default());
+    let probe = t["probes"][0]["script"].as_str().unwrap();
+    let failed = position(probe, "system-failed");
+    let done = position(probe, "system-done");
+    assert!(
+        failed < done,
+        "the failure marker must be checked first:\n{probe}"
+    );
+}

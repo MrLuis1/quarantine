@@ -1,9 +1,13 @@
 #!/bin/bash
 # First boot of the base VM (root): system packages and optional tools.
 # Inputs (Lima params): QUARANTINE_DOCKER.
-set -eux -o pipefail
+set -Eeux -o pipefail
 marker=/var/lib/quarantine/system-done
 [ -f "$marker" ] && exit 0
+# On failure leave a marker so the readiness probe fails fast instead of timing out.
+mkdir -p "$(dirname "$marker")"
+rm -f /var/lib/quarantine/system-failed
+trap 'touch /var/lib/quarantine/system-failed' ERR
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update

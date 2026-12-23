@@ -1,9 +1,13 @@
 #!/bin/bash
 # First boot of the base VM (guest user): per-user tooling.
 # Inputs (Lima params): QUARANTINE_DOCKER, QUARANTINE_NODE, QUARANTINE_PYTHON.
-set -eux -o pipefail
+set -Eeux -o pipefail
 marker="$HOME/.quarantine/user-done"
 [ -f "$marker" ] && exit 0
+# On failure leave a marker so the readiness probe fails fast instead of timing out.
+mkdir -p "$(dirname "$marker")"
+rm -f "$HOME/.quarantine/user-failed"
+trap 'touch "$HOME/.quarantine/user-failed"' ERR
 
 if [ "${PARAM_QUARANTINE_DOCKER:-false}" = "true" ]; then
   systemctl --user start dbus || true
