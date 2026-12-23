@@ -38,6 +38,20 @@ removes it. See [THREAT_MODEL.md](THREAT_MODEL.md) for what is and is not protec
 
 Pre-release (v0.1). macOS on Apple Silicon and Intel. Linux and Windows hosts are planned.
 
+## What the VM includes
+
+**Out of the box** (no configuration needed):
+
+- Ubuntu LTS with `git`, `curl`, build tools, `jq`, `ripgrep`, `fd` and `vim`/`nano`
+- `ls`, `la`, `ll` and `tree` as friendly listings (eza)
+- Node.js LTS (nvm) with npm and pnpm, Python 3 with uv, rootless Docker
+- `bash` as the shell
+- 4 CPUs, 6 GiB of memory, up to 40 GiB of disk
+- Local network blocked, public DNS (1.1.1.1, 9.9.9.9)
+
+**Off until you turn it on**: Neovim (your own config and plugin versions), zsh, Starship,
+LazyVim extras and copying from the VM to your clipboard.
+
 ## Requirements
 
 - macOS 13 or newer
@@ -81,12 +95,18 @@ Inside a sandbox:
 `quarantine new` options: `--name <name>`, `--no-open`, and `--password-stdin` (read the
 password from stdin, for scripts).
 
-## Configuration
+## Configuration (optional)
 
-Optional, at `~/.config/quarantine/config.toml`: VM resources, DNS resolvers, local-network
-blocking, which tools the base VM gets (Node, Python, Docker) and your personal setup (zsh,
-Starship, your Neovim with the same versions as on your computer, clipboard). The isolation itself is not
-configurable. Everything is described in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+quarantine works without any configuration file and **never creates one**: without it, every VM
+gets the defaults above. Create the file only to change something:
+
+```sh
+mkdir -p ~/.config/quarantine
+nvim ~/.config/quarantine/config.toml     # or any editor
+```
+
+Write only the keys you want to change; everything else keeps its default. For example, to
+bring your own terminal and editor:
 
 ```toml
 [vm]
@@ -99,6 +119,18 @@ neovim = true
 nvim_extras = ["lang.typescript"]
 clipboard = true
 ```
+
+The base VM is built once, so apply changes by rebuilding it; sandboxes created afterwards get
+them (existing sandboxes do not change):
+
+```sh
+quarantine init --rebuild
+quarantine doctor           # warns if the base no longer matches your configuration
+```
+
+`~/.config` is a hidden folder: in Finder press `Cmd + Shift + G` and type
+`~/.config/quarantine`. Every key, its default and its limits are in
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md). The isolation itself is not configurable.
 
 ## How it works
 
