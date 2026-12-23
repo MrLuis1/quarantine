@@ -176,10 +176,11 @@ impl VmEngine for Limactl {
         Ok(())
     }
 
-    fn shell(&self, name: &InstanceName, workdir: &str) -> Result<Option<i32>> {
+    fn shell(&self, name: &InstanceName, workdir: &str, shell: &str) -> Result<Option<i32>> {
         // Attached to the user's terminal: stdin, stdout and stderr are inherited.
         let workdir = format!("--workdir={workdir}");
-        let args = args(["shell", workdir.as_str(), name.as_str()]);
+        let shell = format!("--shell={shell}");
+        let args = args(["shell", workdir.as_str(), shell.as_str(), name.as_str()]);
         let status = Command::new(&self.binary)
             .args(&args)
             .status()

@@ -253,6 +253,7 @@ fn param_label(key: &str) -> String {
         "QUARANTINE_NODE" => "tools.node".to_owned(),
         "QUARANTINE_PYTHON" => "tools.python".to_owned(),
         "QUARANTINE_DOCKER" => "tools.docker".to_owned(),
+        "QUARANTINE_PERSONAL" => "personal".to_owned(),
         other => other.to_owned(),
     }
 }

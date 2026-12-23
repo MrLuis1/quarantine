@@ -261,6 +261,22 @@ impl Config {
                 );
             }
         }
+        if !self.personal.neovim {
+            if self.personal.clipboard {
+                return invalid(
+                    "personal.clipboard",
+                    "true".to_owned(),
+                    "needs `personal.neovim = true` (it configures Neovim's clipboard)".to_owned(),
+                );
+            }
+            if !self.personal.nvim_extras.is_empty() {
+                return invalid(
+                    "personal.nvim_extras",
+                    format!("{} item(s)", self.personal.nvim_extras.len()),
+                    "needs `personal.neovim = true` (extras are LazyVim settings)".to_owned(),
+                );
+            }
+        }
         Ok(())
     }
 }

@@ -272,7 +272,8 @@ pub fn open(engine: &dyn VmEngine, ui: Ui, name: &str) -> Result<()> {
     ui.ok(&format!(
         "Opening {name} (type `exit` to come back to your Mac)"
     ));
-    engine.shell(&instance, &workdir)?;
+    let shell = login_shell(engine, &instance)?;
+    engine.shell(&instance, &workdir, &shell)?;
     Ok(())
 }
 
@@ -356,7 +357,18 @@ fn clone_repository(
     }
 }
 
-fn guest_home(engine: &dyn VmEngine, instance: &InstanceName) -> Result<String> {
+/// The guest user's login shell (bash, or zsh with the personal setup); bash if unexpected.
+fn login_shell(engine: &dyn VmEngine, instance: &InstanceName) -> Result<String> {
+    let output = engine.exec(instance, &["getent", "passwd", GUEST_USER], None)?;
+    let entry = String::from_utf8_lossy(&output.stdout);
+    let shell = entry.trim().rsplit(':').next().unwrap_or_default();
+    Ok(match shell {
+        "/bin/zsh" | "/usr/bin/zsh" | "/bin/bash" | "/usr/bin/bash" => shell.to_owned(),
+        _ => "/bin/bash".to_owned(),
+    })
+}
+
+pub(super) fn guest_home(engine: &dyn VmEngine, instance: &InstanceName) -> Result<String> {
     let output = engine.exec(instance, &["printenv", "HOME"], None)?;
     let home = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     let safe = home.starts_with('/')

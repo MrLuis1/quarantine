@@ -308,3 +308,18 @@ fn parse_error_columns_count_characters_not_bytes() {
     assert_eq!(line, 3);
     assert!(msg.contains(":3:8:"), "{msg}");
 }
+
+#[test]
+fn neovim_options_need_neovim() {
+    let mut config = Config::default();
+    config.personal.clipboard = true;
+    assert!(invalid(&config).contains("personal.clipboard = true` needs `personal.neovim = true`"));
+    let config = Config::parse("[personal]\nnvim_extras = [\"lang.go\"]\n", &origin()).unwrap();
+    assert!(invalid(&config).contains("personal.nvim_extras"));
+    let ok = Config::parse(
+        "[personal]\nneovim = true\nclipboard = true\nnvim_extras = [\"lang.go\"]\n",
+        &origin(),
+    )
+    .unwrap();
+    ok.validate(&HOST, &origin()).unwrap();
+}

@@ -96,7 +96,32 @@ fn params(config: &Config) -> Value {
         "QUARANTINE_NODE": flag(config.tools.node),
         "QUARANTINE_PYTHON": flag(config.tools.python),
         "QUARANTINE_DOCKER": flag(config.tools.docker),
+        // Records the personal setup the base was built with (user.sh stores it in the guest),
+        // so `doctor` can tell when it no longer matches the configuration.
+        "QUARANTINE_PERSONAL": personal_fingerprint(config),
     })
+}
+
+/// `neovim=true starship=false shell=zsh clipboard=true extras=lang.go+lang.rust`. Extra names are
+/// validated (`[a-z0-9._-]`), so the value stays free of shell syntax.
+fn personal_fingerprint(config: &Config) -> String {
+    let p = &config.personal;
+    let shell = match p.shell {
+        crate::config::Shell::Bash => "bash",
+        crate::config::Shell::Zsh => "zsh",
+    };
+    let extras: Vec<&str> = p
+        .nvim_extras
+        .iter()
+        .map(crate::config::NvimExtra::as_str)
+        .collect();
+    format!(
+        "neovim={} starship={} shell={shell} clipboard={} extras={}",
+        p.neovim,
+        p.starship,
+        p.clipboard,
+        extras.join("+")
+    )
 }
 
 #[cfg(test)]
@@ -127,9 +152,8 @@ mod tests {
         for (key, value) in params {
             let value = value.as_str().unwrap();
             assert!(
-                value
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | ':' | ' ')),
+                value.chars().all(|c| c.is_ascii_alphanumeric()
+                    || matches!(c, '.' | ':' | ' ' | '=' | '+' | '_' | '-')),
                 "{key} = {value:?}"
             );
         }

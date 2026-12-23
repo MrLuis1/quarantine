@@ -12,7 +12,7 @@ trap 'touch /var/lib/quarantine/system-failed' ERR
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y git curl ca-certificates build-essential unzip jq ripgrep fd-find \
-  python3 python3-venv python3-pip
+  python3 python3-venv python3-pip eza
 ln -sf /usr/bin/fdfind /usr/local/bin/fd
 
 if [ "${PARAM_QUARANTINE_DOCKER:-false}" = "true" ] && ! command -v docker >/dev/null; then

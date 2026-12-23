@@ -105,14 +105,32 @@ fn provisioning_runs_firewall_and_sudo_policy_before_anything_else() {
 }
 
 #[test]
-fn personal_settings_do_not_reach_the_base_template_yet() {
-    // T8 adds the personal setup; until then it must not change the template.
-    let mut personal = Config::default();
-    personal.personal = everything_changed().personal;
+fn personal_settings_are_recorded_but_change_no_isolation_setting() {
+    let default = rendered(&Config::default());
     assert_eq!(
-        template::render(&personal),
-        template::render(&Config::default())
+        param(&default, "QUARANTINE_PERSONAL"),
+        "neovim=false starship=false shell=bash clipboard=false extras="
     );
+
+    let mut personal = Config::default();
+    personal.personal = Config::parse(
+        "[personal]\nneovim = true\nstarship = true\nshell = \"zsh\"\nclipboard = true\n\
+         nvim_extras = [\"lang.typescript\", \"lang.angular\"]\n",
+        "test.toml".as_ref(),
+    )
+    .unwrap()
+    .personal;
+    let changed = rendered(&personal);
+    assert_eq!(
+        param(&changed, "QUARANTINE_PERSONAL"),
+        "neovim=true starship=true shell=zsh clipboard=true extras=lang.typescript+lang.angular"
+    );
+    // Everything except the recorded fingerprint is identical.
+    let mut a = default.clone();
+    let mut b = changed.clone();
+    a["param"]["QUARANTINE_PERSONAL"] = Value::Null;
+    b["param"]["QUARANTINE_PERSONAL"] = Value::Null;
+    assert_eq!(a, b);
 }
 
 /// Validates the rendered template with the real Lima (`limactl validate`, read-only).

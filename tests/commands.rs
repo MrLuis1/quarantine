@@ -258,7 +258,14 @@ mod init {
     #[test]
     fn builds_verifies_and_stops_the_base() {
         let engine = healthy_build(FakeEngine::new().respond(version()).respond(listed(&[])));
-        commands::init(&engine, Ui::new(), &Config::default(), false).unwrap();
+        commands::init(
+            &engine,
+            Ui::new(),
+            &Config::default(),
+            &commands::HostSetup::default(),
+            false,
+        )
+        .unwrap();
         let calls = engine.calls();
         let created = calls.iter().find_map(|c| match c {
             Call::Create {
@@ -275,11 +282,108 @@ mod init {
     }
 
     #[test]
+    fn personal_terminal_setup_is_applied_before_the_guard() {
+        let mut config = Config::default();
+        config.personal.shell = quarantine::config::Shell::Zsh;
+        config.personal.starship = true;
+        let host = commands::HostSetup {
+            terminfo: Some(b"xterm-ghostty|ghostty,\n".to_vec()),
+            starship_config: Some("/Users/me/.config/starship.toml".into()),
+        };
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit) // validate
+            .respond(Response::Unit) // create
+            .respond(Response::Unit) // start
+            .respond(exec(0, "")) // user provisioning finished
+            .respond(exec(0, "")) // tic
+            .respond(exec(0, "")) // install zsh
+            .respond(exec(0, "")) // ~/.zshrc
+            .respond(exec(0, "")) // ~/.zshenv
+            .respond(exec(0, "")) // install starship
+            .respond(exec(0, "")) // mkdir ~/.config
+            .respond(exec(0, "/home/quarantine.guest")) // guest home
+            .respond(Response::Unit) // copy starship.toml
+            .respond(running_base())
+            .respond(exec(0, FIREWALL_OK))
+            .respond(exec(1, ""))
+            .respond(exec(1, ""))
+            .respond(Response::Unit); // stop
+        commands::init(&engine, Ui::new(), &config, &host, false).unwrap();
+        assert_eq!(engine.remaining(), 0);
+        let calls = engine.calls();
+        let tic = calls.iter().find_map(|c| match c {
+            Call::Exec { argv, stdin, .. } if argv[0] == "tic" => Some(stdin.clone()),
+            _ => None,
+        });
+        assert_eq!(tic, Some(Some(b"xterm-ghostty|ghostty,\n".to_vec())));
+        let zshrc = calls.iter().find_map(|c| match c {
+            Call::Exec { argv, stdin, .. } if argv.iter().any(|a| a.contains(".zshrc")) => {
+                stdin.clone()
+            }
+            _ => None,
+        });
+        assert!(
+            String::from_utf8(zshrc.unwrap())
+                .unwrap()
+                .contains("zsh-syntax-highlighting")
+        );
+        let copy = calls
+            .iter()
+            .position(|c| matches!(c, Call::CopyTo { .. }))
+            .unwrap();
+        let guard = calls.iter().position(|c| matches!(c, Call::Exec { argv, .. } if argv.iter().any(|a| a == "/usr/sbin/nft"))).unwrap();
+        assert!(
+            copy < guard,
+            "personal setup must happen before the isolation check"
+        );
+    }
+
+    #[test]
+    fn a_failed_personal_step_is_a_provisioning_error() {
+        let mut config = Config::default();
+        config.personal.starship = true;
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(exec(0, ""))
+            .respond(Response::Exec(ExecOutput {
+                code: Some(100),
+                stdout: Vec::new(),
+                stderr: b"E: Unable to locate package starship".to_vec(),
+            }));
+        let err = commands::init(
+            &engine,
+            Ui::new(),
+            &config,
+            &commands::HostSetup::default(),
+            false,
+        )
+        .unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("could not install Starship: E: Unable to locate package starship"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn an_existing_base_is_kept_without_rebuild() {
         let engine = FakeEngine::new()
             .respond(version())
             .respond(listed(&[("quarantine-base", "Stopped")]));
-        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        let err = commands::init(
+            &engine,
+            Ui::new(),
+            &Config::default(),
+            &commands::HostSetup::default(),
+            false,
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::BaseExists), "{err:?}");
         assert!(err.to_string().contains("quarantine init --rebuild"));
         assert_eq!(engine.calls().len(), 2, "nothing created or deleted");
@@ -294,7 +398,14 @@ mod init {
                 .respond(Response::Unit) // validate
                 .respond(Response::Unit), // delete
         );
-        commands::init(&engine, Ui::new(), &Config::default(), true).unwrap();
+        commands::init(
+            &engine,
+            Ui::new(),
+            &Config::default(),
+            &commands::HostSetup::default(),
+            true,
+        )
+        .unwrap();
         assert!(matches!(engine.calls()[2], Call::Validate { .. }));
         assert_eq!(engine.calls()[3], Call::Delete(iname("quarantine-base")));
     }
@@ -309,7 +420,14 @@ mod init {
                 code: Some(1),
                 stderr: "bad template".into(),
             });
-        let err = commands::init(&engine, Ui::new(), &Config::default(), true).unwrap_err();
+        let err = commands::init(
+            &engine,
+            Ui::new(),
+            &Config::default(),
+            &commands::HostSetup::default(),
+            true,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("bad template"), "{err}");
         assert!(
             !engine
@@ -330,7 +448,14 @@ mod init {
                 code: Some(1),
                 stderr: "probe failed".into(),
             });
-        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        let err = commands::init(
+            &engine,
+            Ui::new(),
+            &Config::default(),
+            &commands::HostSetup::default(),
+            false,
+        )
+        .unwrap_err();
         let msg = err.to_string();
         assert!(matches!(err, Error::Provisioning(_)), "{err:?}");
         assert!(
@@ -348,7 +473,14 @@ mod init {
             .respond(Response::Unit)
             .respond(Response::Unit)
             .respond(exec(1, ""));
-        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        let err = commands::init(
+            &engine,
+            Ui::new(),
+            &Config::default(),
+            &commands::HostSetup::default(),
+            false,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("per-user setup"), "{err}");
     }
 
@@ -365,7 +497,14 @@ mod init {
             .respond(exec(1, "")) // firewall missing
             .respond(exec(1, ""))
             .respond(exec(1, ""));
-        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        let err = commands::init(
+            &engine,
+            Ui::new(),
+            &Config::default(),
+            &commands::HostSetup::default(),
+            false,
+        )
+        .unwrap_err();
         assert!(matches!(err, Error::Policy(_)), "{err:?}");
         assert!(err.to_string().contains("egress firewall loaded"), "{err}");
         assert!(
@@ -380,7 +519,14 @@ mod init {
         let engine = FakeEngine::new().respond(Response::Version(
             Version::parse("limactl version 2.2.0").unwrap(),
         ));
-        let err = commands::init(&engine, Ui::new(), &Config::default(), false).unwrap_err();
+        let err = commands::init(
+            &engine,
+            Ui::new(),
+            &Config::default(),
+            &commands::HostSetup::default(),
+            false,
+        )
+        .unwrap_err();
         assert!(err.to_string().contains("2.3.0"), "{err}");
         assert_eq!(engine.calls().len(), 1);
     }
@@ -774,13 +920,18 @@ mod new_and_open {
         )
         .respond(exec(0, HOME))
         .respond(exec(0, "Hello-World\n"))
+        .respond(exec(
+            0,
+            "quarantine:x:501:1000:quarantine:/home/quarantine.guest:/bin/zsh\n",
+        ))
         .respond(Response::Unit); // shell
         commands::open(&engine, Ui::new(), "hello-world").unwrap();
         assert_eq!(
             engine.calls().last(),
             Some(&Call::Shell {
                 name: iname("quarantine-hello-world"),
-                workdir: "/home/quarantine.guest/Hello-World".into()
+                workdir: "/home/quarantine.guest/Hello-World".into(),
+                shell: "/bin/zsh".into(),
             })
         );
     }
@@ -792,13 +943,18 @@ mod new_and_open {
         )
         .respond(exec(0, HOME))
         .respond(exec(0, "../../etc; rm -rf ~\n"))
+        .respond(exec(
+            0,
+            "quarantine:x:501:1000::/home/quarantine.guest:/tmp/evil\n",
+        ))
         .respond(Response::Unit);
         commands::open(&engine, Ui::new(), "hello-world").unwrap();
         assert_eq!(
             engine.calls().last(),
             Some(&Call::Shell {
                 name: iname("quarantine-hello-world"),
-                workdir: HOME.into()
+                workdir: HOME.into(),
+                shell: "/bin/bash".into(),
             })
         );
     }

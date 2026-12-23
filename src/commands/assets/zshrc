@@ -1,0 +1,17 @@
+# Written by `quarantine init` (personal.shell = "zsh"). Edit freely inside the VM.
+export NVM_DIR="$HOME/.nvm"
+[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+export PATH="$HOME/.local/bin:$PATH"
+
+autoload -Uz compinit && compinit -u
+[ -f "$HOME/.quarantine/aliases.sh" ] && . "$HOME/.quarantine/aliases.sh"
+
+command -v starship >/dev/null 2>&1 && eval "$(starship init zsh)"
+
+if [ -f /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ]; then
+  . /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+  ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=#565f89'
+fi
+# Must be loaded last.
+[ -f /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ] \
+  && . /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh

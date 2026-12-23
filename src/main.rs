@@ -15,9 +15,15 @@ fn main() -> ExitCode {
     let ui = Ui::new();
     let engine = Limactl::default();
     let result = match cli.command {
-        Command::Init { rebuild } => {
-            commands::load_config().and_then(|config| commands::init(&engine, ui, &config, rebuild))
-        }
+        Command::Init { rebuild } => commands::load_config().and_then(|config| {
+            commands::init(
+                &engine,
+                ui,
+                &config,
+                &commands::HostSetup::detect(),
+                rebuild,
+            )
+        }),
         Command::New {
             url,
             name,

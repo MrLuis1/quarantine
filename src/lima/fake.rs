@@ -73,6 +73,8 @@ pub enum Call {
         name: InstanceName,
         /// Starting directory.
         workdir: String,
+        /// Login shell.
+        shell: String,
     },
 }
 
@@ -240,10 +242,11 @@ impl VmEngine for FakeEngine {
         })
     }
 
-    fn shell(&self, name: &InstanceName, workdir: &str) -> Result<Option<i32>> {
+    fn shell(&self, name: &InstanceName, workdir: &str, shell: &str) -> Result<Option<i32>> {
         self.unit(Call::Shell {
             name: name.clone(),
             workdir: workdir.to_owned(),
+            shell: shell.to_owned(),
         })
         .map(|()| Some(0))
     }

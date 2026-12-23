@@ -17,7 +17,13 @@ use super::{Error, Result, base_instance, find_instance};
 ///
 /// [`Error::BaseExists`] without `rebuild`, [`Error::Provisioning`] when the first-boot setup
 /// failed, [`Error::Policy`] when the new base is not isolated, and [`Error::Engine`].
-pub fn init(engine: &dyn VmEngine, ui: Ui, config: &Config, rebuild: bool) -> Result<()> {
+pub fn init(
+    engine: &dyn VmEngine,
+    ui: Ui,
+    config: &Config,
+    host: &super::HostSetup,
+    rebuild: bool,
+) -> Result<()> {
     let version = engine.supported_version()?;
     ui.ok(&format!("Lima {version}"));
 
@@ -42,6 +48,7 @@ pub fn init(engine: &dyn VmEngine, ui: Ui, config: &Config, rebuild: bool) -> Re
         .start(&base)
         .map_err(|err| provisioning_failed(&base, &err.to_string()))
         .and_then(|()| check_user_provisioning(engine, &base))
+        .and_then(|()| super::personal::apply(engine, ui, &base, &config.personal, host))
         .and_then(|()| {
             ui.step("Checking its isolation");
             Ok(policy::ensure_isolated(engine, &base, Role::Base)?)

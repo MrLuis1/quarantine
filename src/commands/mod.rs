@@ -6,6 +6,7 @@
 mod doctor;
 mod init;
 mod names;
+mod personal;
 mod sandbox;
 
 use std::io::{self, Write};
@@ -19,6 +20,7 @@ pub use names::{
     BASE_INSTANCE, BASE_NAME, INSTANCE_PREFIX, MAX_NAME_LEN, base_instance, display_name,
     sandbox_instance,
 };
+pub use personal::HostSetup;
 pub use sandbox::{
     MAX_PASSWORD_LEN, MAX_URL_LEN, MIN_PASSWORD_LEN, NewOptions, PasswordSource, RepoUrl, new, open,
 };

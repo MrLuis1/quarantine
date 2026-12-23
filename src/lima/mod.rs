@@ -135,11 +135,11 @@ pub trait VmEngine {
     /// [`Error::CommandFailed`] with the engine's diagnosis when the template is invalid.
     fn validate(&self, template_yaml: &str) -> Result<()>;
 
-    /// Opens an interactive login shell in instance `name`, starting in `workdir`, attached to
+    /// Opens an interactive login shell (`shell`, an absolute path such as `/bin/zsh`) in instance `name`, starting in `workdir`, attached to
     /// this process's terminal. Returns the shell's exit code (`None` if killed by a signal);
     /// a non-zero code is the user's business, not an error.
     ///
     /// # Errors
     /// The engine is missing or cannot be spawned.
-    fn shell(&self, name: &InstanceName, workdir: &str) -> Result<Option<i32>>;
+    fn shell(&self, name: &InstanceName, workdir: &str, shell: &str) -> Result<Option<i32>>;
 }
