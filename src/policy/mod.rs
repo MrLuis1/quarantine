@@ -156,11 +156,16 @@ pub enum Error {
 }
 
 fn not_isolated_message(report: &Report) -> String {
-    let mut text = format!("{} is not isolated; refusing to use it:", report.instance);
+    use fmt::Write as _;
+    let mut reasons = String::new();
     for (check, why) in report.failures() {
-        text.push_str(&format!("\n  - {}: {why}", check.description()));
+        // Writing to a `String` cannot fail.
+        let _ = write!(reasons, "\n  - {}: {why}", check.description());
     }
-    text
+    format!(
+        "{} is not isolated; refusing to use it:{reasons}",
+        report.instance
+    )
 }
 
 impl fmt::Display for Outcome {
