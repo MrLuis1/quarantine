@@ -34,6 +34,42 @@ pub struct HostSetup {
     pub nvim_uses_lazy: bool,
     /// The Neovim configuration is LazyVim (`lazyvim.json` exists), so extras can be enabled.
     pub nvim_uses_lazyvim: bool,
+    /// Official SHA-256 of the host's Neovim release archives for Linux, as published by GitHub.
+    pub nvim_checksums: Option<NvimChecksums>,
+}
+
+/// SHA-256 (64 lowercase hex digits) of the Neovim Linux release archives.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NvimChecksums {
+    /// `nvim-linux-arm64.tar.gz`.
+    pub arm64: String,
+    /// `nvim-linux-x86_64.tar.gz`.
+    pub x86_64: String,
+}
+
+impl NvimChecksums {
+    /// Reads the digests of the two Linux archives from a GitHub release JSON document.
+    #[must_use]
+    pub fn from_release_json(json: &str) -> Option<Self> {
+        let release: serde_json::Value = serde_json::from_str(json).ok()?;
+        let digest = |name: &str| -> Option<String> {
+            let asset = release
+                .get("assets")?
+                .as_array()?
+                .iter()
+                .find(|a| a.get("name").and_then(serde_json::Value::as_str) == Some(name))?;
+            let hex = asset.get("digest")?.as_str()?.strip_prefix("sha256:")?;
+            let valid = hex.len() == 64
+                && hex
+                    .chars()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase());
+            valid.then(|| hex.to_owned())
+        };
+        Some(Self {
+            arm64: digest("nvim-linux-arm64.tar.gz")?,
+            x86_64: digest("nvim-linux-x86_64.tar.gz")?,
+        })
+    }
 }
 
 impl HostSetup {
@@ -67,6 +103,27 @@ impl HostSetup {
         }
     }
 
+    /// Asks GitHub for the official checksums of the host's Neovim release (one HTTPS request
+    /// through `curl`). Only needed with `personal.neovim`; failures leave `nvim_checksums` empty
+    /// and `preflight` refuses to continue.
+    #[must_use]
+    pub fn with_nvim_checksums(mut self) -> Self {
+        if let Some(version) = self.nvim_version.as_deref().filter(|v| is_release(v)) {
+            let url = format!("https://api.github.com/repos/neovim/neovim/releases/tags/{version}");
+            self.nvim_checksums = Command::new("curl")
+                .args(["-fsSL", "-H", "Accept: application/vnd.github+json", &url])
+                .stdin(Stdio::null())
+                .stderr(Stdio::null())
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .and_then(|o| {
+                    NvimChecksums::from_release_json(&String::from_utf8_lossy(&o.stdout))
+                });
+        }
+        self
+    }
+
     /// The Neovim release and configuration to copy, or what is missing on the host. The single
     /// place that decides whether `personal.neovim` can be honored.
     fn neovim_source(&self) -> Result<(&str, &Path)> {
@@ -93,6 +150,12 @@ impl HostSetup {
             return Err(Error::Provisioning(format!(
                 "your LazyVim configuration has no {LAZY_LOCK}, so the plugin versions of your Mac \
                  cannot be matched; open nvim once on your Mac to create it"
+            )));
+        }
+        if self.nvim_checksums.is_none() {
+            return Err(Error::Provisioning(format!(
+                "could not get the official checksums of Neovim {version} from GitHub, so it \
+                 cannot be verified; check your connection and retry"
             )));
         }
         Ok((version, config))
@@ -307,8 +370,15 @@ fn neovim(
     ui.step(&format!(
         "Installing Neovim {version} (same release as this Mac)"
     ));
+    // Verified against the official digest before it is unpacked (validated 64-hex string).
+    let checksum = match (arch, &host.nvim_checksums) {
+        ("arm64", Some(c)) => c.arm64.as_str(),
+        (_, Some(c)) => c.x86_64.as_str(),
+        (_, None) => return Err(Error::Provisioning("missing Neovim checksums".to_owned())),
+    };
     let install = "set -e\n\
         curl -fsSL -o /tmp/nvim.tar.gz \"https://github.com/neovim/neovim/releases/download/$1/nvim-linux-$2.tar.gz\"\n\
+        echo \"$3  /tmp/nvim.tar.gz\" | sha256sum -c -\n\
         rm -rf /opt/nvim && mkdir -p /opt/nvim\n\
         tar -xzf /tmp/nvim.tar.gz -C /opt/nvim --strip-components=1\n\
         ln -sf /opt/nvim/bin/nvim /usr/local/bin/nvim\n\
@@ -317,7 +387,9 @@ fn neovim(
         engine,
         base,
         "install Neovim",
-        &["sudo", "-n", "sh", "-c", install, "sh", version, arch],
+        &[
+            "sudo", "-n", "sh", "-c", install, "sh", version, arch, checksum,
+        ],
         None,
     )?;
 

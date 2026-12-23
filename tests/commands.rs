@@ -356,6 +356,7 @@ mod init {
         let host = commands::HostSetup {
             nvim_version: Some("v0.12.6".into()),
             nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_checksums: Some(checksums()),
             nvim_uses_lazy: true,
             nvim_uses_lazyvim: true,
             ..commands::HostSetup::default()
@@ -396,9 +397,13 @@ mod init {
             .find(|(a, _)| a.iter().any(|x| x.contains("neovim/releases")))
             .unwrap();
         assert_eq!(
-            &install.0[install.0.len() - 2..],
-            ["v0.12.6", "arm64"],
-            "version and arch are arguments"
+            &install.0[install.0.len() - 3..],
+            ["v0.12.6", "arm64", ARM64_SHA],
+            "version, arch and checksum are arguments"
+        );
+        assert!(
+            install.0[4].contains("sha256sum -c"),
+            "the archive is verified before unpacking"
         );
         let extras = execs
             .iter()
@@ -439,6 +444,7 @@ mod init {
         let host = commands::HostSetup {
             nvim_version: Some("v0.12.6".into()),
             nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_checksums: Some(checksums()),
             ..commands::HostSetup::default()
         };
         let engine = FakeEngine::new().respond(version()).respond(listed(&[]));
@@ -458,6 +464,7 @@ mod init {
         let host = commands::HostSetup {
             nvim_version: Some("v0.12.6".into()),
             nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_checksums: Some(checksums()),
             ..commands::HostSetup::default()
         };
         let engine = FakeEngine::new()
@@ -480,6 +487,49 @@ mod init {
         commands::init(&engine, Ui::new(), &config, &host, false).unwrap();
         assert_eq!(engine.remaining(), 0);
         assert!(!format!("{:?}", engine.calls()).contains("Lazy!"));
+    }
+
+    const ARM64_SHA: &str = "8f1f64a0bdb97247034038c3823c6cbad5bdf9ecd5751b85494b71c3ee04c815";
+    const X86_SHA: &str = "474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87";
+
+    fn checksums() -> commands::NvimChecksums {
+        commands::NvimChecksums {
+            arm64: ARM64_SHA.into(),
+            x86_64: X86_SHA.into(),
+        }
+    }
+
+    #[test]
+    fn neovim_without_official_checksums_fails_before_touching_vms() {
+        let host = commands::HostSetup {
+            nvim_version: Some("v0.12.6".into()),
+            nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_uses_lazy: true,
+            ..commands::HostSetup::default()
+        };
+        let err = preflight_error(&host);
+        assert!(
+            err.contains("official checksums of Neovim v0.12.6"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn release_json_digests_are_read_and_validated() {
+        let json = format!(
+            r#"{{"assets":[{{"name":"nvim-linux-arm64.tar.gz","digest":"sha256:{ARM64_SHA}"}},
+               {{"name":"nvim-linux-x86_64.tar.gz","digest":"sha256:{X86_SHA}"}},
+               {{"name":"nvim-macos-arm64.tar.gz","digest":"sha256:{X86_SHA}"}}]}}"#
+        );
+        assert_eq!(
+            commands::NvimChecksums::from_release_json(&json),
+            Some(checksums())
+        );
+        let bad = json.replace(ARM64_SHA, "not-a-digest");
+        assert_eq!(commands::NvimChecksums::from_release_json(&bad), None);
+        let missing = r#"{"assets":[{"name":"nvim-linux-arm64.tar.gz","digest":"sha256:00"}]}"#;
+        assert_eq!(commands::NvimChecksums::from_release_json(missing), None);
+        assert_eq!(commands::NvimChecksums::from_release_json("not json"), None);
     }
 
     fn preflight_error(host: &commands::HostSetup) -> String {
@@ -507,6 +557,7 @@ mod init {
         let host = commands::HostSetup {
             nvim_version: Some("v0.12.6".into()),
             nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_checksums: Some(checksums()),
             nvim_uses_lazyvim: true,
             ..commands::HostSetup::default()
         };
@@ -522,6 +573,7 @@ mod init {
         let host = commands::HostSetup {
             nvim_version: Some("v0.13.0-dev+1234".into()),
             nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_checksums: Some(checksums()),
             ..commands::HostSetup::default()
         };
         assert!(preflight_error(&host).contains("unexpected Neovim version"));
@@ -565,6 +617,7 @@ mod init {
         let host = commands::HostSetup {
             nvim_version: Some("v0.12.6".into()),
             nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_checksums: Some(checksums()),
             nvim_uses_lazy: true,
             nvim_uses_lazyvim: true,
             ..commands::HostSetup::default()
@@ -599,10 +652,11 @@ mod init {
             }
             _ => None,
         });
+        let install = install.unwrap();
         assert_eq!(
-            install.unwrap().last().unwrap(),
-            "x86_64",
-            "Intel guests get the x86_64 build"
+            &install[install.len() - 2..],
+            ["x86_64", X86_SHA],
+            "Intel guests get the x86_64 build and its checksum"
         );
     }
 

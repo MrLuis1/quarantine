@@ -17,7 +17,11 @@ fi
 
 if [ "${PARAM_QUARANTINE_NODE:-false}" = "true" ]; then
   export NVM_DIR="$HOME/.nvm"
-  curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | PROFILE="$HOME/.bashrc" bash
+  # Pinned and verified before it runs.
+  curl -fsSL -o /tmp/nvm-install.sh https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh
+  echo "2d8359a64a3cb07c02389ad88ceecd43f2fa469c06104f92f98df5b6f315275f  /tmp/nvm-install.sh" | sha256sum -c -
+  PROFILE="$HOME/.bashrc" bash /tmp/nvm-install.sh
+  rm -f /tmp/nvm-install.sh
   # shellcheck source=/dev/null
   . "$NVM_DIR/nvm.sh"
   nvm install --lts
@@ -27,7 +31,11 @@ if [ "${PARAM_QUARANTINE_NODE:-false}" = "true" ]; then
 fi
 
 if [ "${PARAM_QUARANTINE_PYTHON:-false}" = "true" ]; then
-  curl -LsSf https://astral.sh/uv/install.sh | sh
+  # Pinned and verified before it runs.
+  curl -LsSf -o /tmp/uv-install.sh https://astral.sh/uv/0.14.0/install.sh
+  echo "1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3  /tmp/uv-install.sh" | sha256sum -c -
+  sh /tmp/uv-install.sh
+  rm -f /tmp/uv-install.sh
 fi
 
 # Record the personal setup this VM was built with (also shown by `quarantine doctor`).

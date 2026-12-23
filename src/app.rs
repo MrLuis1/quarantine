@@ -21,15 +21,8 @@ pub fn run(bin_name: &'static str) -> ExitCode {
     let ui = Ui::new();
     let engine = Limactl::default();
     let result = match cli.command {
-        Command::Init { rebuild } => commands::load_config().and_then(|config| {
-            commands::init(
-                &engine,
-                ui,
-                &config,
-                &commands::HostSetup::detect(),
-                rebuild,
-            )
-        }),
+        Command::Init { rebuild } => commands::load_config()
+            .and_then(|config| commands::init(&engine, ui, &config, &host_setup(&config), rebuild)),
         Command::New {
             url,
             name,
@@ -83,6 +76,17 @@ fn read_password_stdin(enabled: bool) -> commands::Result<commands::PasswordSour
     let password = line.strip_suffix('\n').unwrap_or(&line);
     let password = password.strip_suffix('\r').unwrap_or(password);
     Ok(commands::PasswordSource::Given(password.to_owned()))
+}
+
+/// What the host offers for the personal setup; the Neovim checksums are fetched only when
+/// `personal.neovim` asks for Neovim.
+fn host_setup(config: &crate::config::Config) -> commands::HostSetup {
+    let host = commands::HostSetup::detect();
+    if config.personal.neovim {
+        host.with_nvim_checksums()
+    } else {
+        host
+    }
 }
 
 #[cfg(test)]

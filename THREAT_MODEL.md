@@ -47,9 +47,13 @@ The guard fails closed: a check that cannot run counts as a failure.
   to one repository if you must push.
 - **IPv6**: global IPv6 addresses of local devices cannot be told apart from Internet addresses,
   so they are not blocked. Today Lima's VM network is IPv4-only, so the VM cannot reach them.
-- **Supply chain of the VM itself**: the base image and tools come from the Internet (Ubuntu,
-  Docker's install script, nvm, uv and, with `personal.neovim`, the Neovim release archive). Some
-  are not yet pinned to a version or checksum. This affects the disposable VM, not your Mac.
+- **Supply chain of the VM itself**: the base VM downloads its tools from the Internet. The install
+  scripts are pinned and verified before they run (Docker's install script at a fixed commit with
+  Docker 29.10.2, nvm v0.40.3 and uv 0.14.0, each checked against a SHA-256 kept in this
+  repository), and with `personal.neovim` the Neovim archive is checked against the SHA-256 that
+  GitHub publishes for that release before it is unpacked. What those tools then fetch (Ubuntu and
+  Docker packages, signed by their publishers; Node.js through nvm; npm packages) is trusted as
+  published. This affects the disposable VM, not your Mac.
 - **What you copy in with the personal setup**: with `personal.neovim` or `personal.starship`,
   those configuration directories are copied into the base VM. Do not keep secrets in them.
 - **Editors and AI agents on your Mac**: pointing a host editor's remote mode or an AI agent at
