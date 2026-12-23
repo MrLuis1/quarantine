@@ -1,24 +1,37 @@
 //! `quarantine`: disposable, isolated VMs for running untrusted third-party projects.
 #![forbid(unsafe_code)]
 
+use std::io;
+use std::process::ExitCode;
+
 use clap::Parser;
+use quarantine::cli::{Cli, Command};
+use quarantine::commands;
+use quarantine::lima::Limactl;
+use quarantine::ui::{TerminalPrompt, Ui};
 
-/// Clone, test and run third-party projects inside a disposable, isolated VM.
-///
-/// quarantine reduces what a malicious repository can reach (your files,
-/// credentials, local network and sessions). It does not remove every risk.
-#[derive(Debug, Parser)]
-#[command(name = "quarantine", version, about, long_about)]
-struct Cli {}
-
-fn main() {
-    let _cli = Cli::parse();
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let ui = Ui::new();
+    let engine = Limactl::default();
+    let result = match cli.command {
+        Command::List => commands::list(&engine, &mut io::stdout().lock()),
+        Command::Stop { name } => commands::stop(&engine, &ui, &name),
+        Command::Rm { name, yes } => commands::rm(&engine, &ui, &TerminalPrompt, &name, yes),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            ui.error(&err.to_string());
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Cli;
     use clap::CommandFactory;
+    use quarantine::cli::Cli;
 
     #[test]
     fn cli_definition_is_valid() {

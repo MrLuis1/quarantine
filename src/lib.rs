@@ -5,7 +5,10 @@
 //! [`config`].
 #![forbid(unsafe_code)]
 
+pub mod cli;
+pub mod commands;
 pub mod config;
 pub mod lima;
 pub mod policy;
 pub mod template;
+pub mod ui;
