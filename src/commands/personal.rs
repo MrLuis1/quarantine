@@ -45,23 +45,67 @@ impl HostSetup {
             .map(PathBuf::from)
             .or_else(|| home.as_ref().map(|h| h.join(".config/starship.toml")))
             .filter(|p| p.is_file());
-        let nvim_config = home
-            .as_ref()
-            .map(|h| h.join(".config/nvim"))
-            .filter(|p| p.is_dir());
+        let nvim_dir = home.as_ref().map(|h| h.join(".config/nvim"));
         Self {
             terminfo: terminfo_source(),
             starship_config,
-            nvim_uses_lazy: nvim_config
-                .as_ref()
-                .is_some_and(|d| d.join("lazy-lock.json").is_file()),
-            nvim_uses_lazyvim: nvim_config
-                .as_ref()
-                .is_some_and(|d| d.join("lazyvim.json").is_file()),
-            nvim_config,
-            nvim_version: nvim_version(),
+            ..Self::with_neovim(nvim_version(), nvim_dir.as_deref())
         }
     }
+
+    /// The Neovim part of the host setup: `version` (if Neovim is installed) and the configuration
+    /// directory `dir` (if it exists), with the marker files that tell how it manages plugins.
+    #[must_use]
+    pub fn with_neovim(version: Option<String>, dir: Option<&Path>) -> Self {
+        let dir = dir.filter(|d| d.is_dir());
+        Self {
+            nvim_uses_lazy: has_file(dir, LAZY_LOCK),
+            nvim_uses_lazyvim: has_file(dir, LAZYVIM_JSON),
+            nvim_config: dir.map(Path::to_path_buf),
+            nvim_version: version,
+            ..Self::default()
+        }
+    }
+
+    /// The Neovim release and configuration to copy, or what is missing on the host. The single
+    /// place that decides whether `personal.neovim` can be honored.
+    fn neovim_source(&self) -> Result<(&str, &Path)> {
+        let missing = |what: &str| {
+            Error::Provisioning(format!(
+                "personal.neovim is on, but {what} was not found on this Mac; install and \
+                 configure Neovim first, or set personal.neovim = false"
+            ))
+        };
+        let version = self
+            .nvim_version
+            .as_deref()
+            .ok_or_else(|| missing("Neovim (`nvim --version`)"))?;
+        let config = self
+            .nvim_config
+            .as_deref()
+            .ok_or_else(|| missing("its configuration (~/.config/nvim)"))?;
+        if !is_release(version) {
+            return Err(Error::Provisioning(format!(
+                "unexpected Neovim version {version:?}"
+            )));
+        }
+        if self.nvim_uses_lazyvim && !self.nvim_uses_lazy {
+            return Err(Error::Provisioning(format!(
+                "your LazyVim configuration has no {LAZY_LOCK}, so the plugin versions of your Mac \
+                 cannot be matched; open nvim once on your Mac to create it"
+            )));
+        }
+        Ok((version, config))
+    }
+}
+
+/// lazy.nvim's lockfile: plugin commits to restore.
+const LAZY_LOCK: &str = "lazy-lock.json";
+/// LazyVim's settings file, where extras are listed.
+const LAZYVIM_JSON: &str = "lazyvim.json";
+
+fn has_file(dir: Option<&Path>, name: &str) -> bool {
+    dir.is_some_and(|d| d.join(name).is_file())
 }
 
 /// `v0.12.6` from the first line of `nvim --version` (`NVIM v0.12.6`), if it looks like a release.
@@ -139,17 +183,7 @@ pub(super) fn preflight(personal: &PersonalConfig, host: &HostSetup) -> Result<(
     if !personal.neovim {
         return Ok(());
     }
-    let missing = |what: &str| {
-        Err(Error::Provisioning(format!(
-            "personal.neovim is on, but {what} was not found on this Mac; install and configure \
-             Neovim first, or set personal.neovim = false"
-        )))
-    };
-    match (&host.nvim_version, &host.nvim_config) {
-        (None, _) => return missing("Neovim (`nvim --version`)"),
-        (_, None) => return missing("its configuration (~/.config/nvim)"),
-        _ => {}
-    }
+    host.neovim_source()?;
     if !personal.nvim_extras.is_empty() && !host.nvim_uses_lazyvim {
         return Err(Error::Provisioning(
             "personal.nvim_extras needs a LazyVim configuration (~/.config/nvim/lazyvim.json was \
@@ -252,17 +286,8 @@ fn neovim(
     personal: &PersonalConfig,
     host: &HostSetup,
 ) -> Result<()> {
-    let (Some(version), Some(config_dir)) = (&host.nvim_version, &host.nvim_config) else {
-        return Err(Error::Provisioning(
-            "personal.neovim is on, but Neovim or ~/.config/nvim was not found on this Mac"
-                .to_owned(),
-        ));
-    };
-    if !is_release(version) {
-        return Err(Error::Provisioning(format!(
-            "unexpected Neovim version {version:?}"
-        )));
-    }
+    // Already checked by `preflight`; this is the same single source of truth.
+    let (version, config_dir) = host.neovim_source()?;
     let arch = match engine
         .exec(base, &["uname", "-m"], None)?
         .stdout

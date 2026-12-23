@@ -482,6 +482,64 @@ mod init {
         assert!(!format!("{:?}", engine.calls()).contains("Lazy!"));
     }
 
+    fn preflight_error(host: &commands::HostSetup) -> String {
+        let mut config = Config::default();
+        config.personal.neovim = true;
+        let engine = FakeEngine::new().respond(version()).respond(listed(&[]));
+        let err = commands::init(&engine, Ui::new(), &config, host, false).unwrap_err();
+        assert_eq!(engine.calls().len(), 2, "nothing was created");
+        err.to_string()
+    }
+
+    #[test]
+    fn neovim_without_a_configuration_fails_before_touching_vms() {
+        let host = commands::HostSetup {
+            nvim_version: Some("v0.12.6".into()),
+            ..commands::HostSetup::default()
+        };
+        assert!(
+            preflight_error(&host).contains("its configuration (~/.config/nvim) was not found")
+        );
+    }
+
+    #[test]
+    fn lazyvim_without_a_lockfile_fails_before_touching_vms() {
+        let host = commands::HostSetup {
+            nvim_version: Some("v0.12.6".into()),
+            nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_uses_lazyvim: true,
+            ..commands::HostSetup::default()
+        };
+        let err = preflight_error(&host);
+        assert!(
+            err.contains("no lazy-lock.json") && err.contains("open nvim once"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn neovim_markers_are_detected_from_a_real_directory() {
+        let root = std::env::temp_dir().join(format!("quarantine-nvim-{}", std::process::id()));
+        let lazyvim = root.join("lazyvim");
+        let plain = root.join("plain");
+        std::fs::create_dir_all(&lazyvim).unwrap();
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::write(lazyvim.join("lazy-lock.json"), "{}").unwrap();
+        std::fs::write(lazyvim.join("lazyvim.json"), "{}").unwrap();
+        std::fs::write(plain.join("init.lua"), "").unwrap();
+
+        let host = commands::HostSetup::with_neovim(Some("v0.12.6".into()), Some(&lazyvim));
+        assert!(host.nvim_uses_lazy && host.nvim_uses_lazyvim);
+        assert_eq!(host.nvim_config.as_deref(), Some(lazyvim.as_path()));
+
+        let host = commands::HostSetup::with_neovim(None, Some(&plain));
+        assert!(!host.nvim_uses_lazy && !host.nvim_uses_lazyvim && host.nvim_config.is_some());
+
+        let host = commands::HostSetup::with_neovim(None, Some(&root.join("missing")));
+        assert!(host.nvim_config.is_none());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
     #[test]
     fn a_failed_plugin_restore_fails_init() {
         let mut config = Config::default();
