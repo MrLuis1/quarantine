@@ -1,0 +1,20 @@
+[vm]
+cpus = 2
+memory_gib = 4
+disk_gib = 60
+
+[network]
+block_lan = false
+dns = ["8.8.8.8"]
+
+[tools]
+node = true
+python = false
+docker = false
+
+[personal]
+neovim = true
+starship = true
+shell = "zsh"
+nvim_extras = ["lang.typescript", "lang.angular"]
+clipboard = true

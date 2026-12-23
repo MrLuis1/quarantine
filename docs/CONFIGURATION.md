@@ -1,0 +1,97 @@
+# Configuration
+
+> Living document: it is updated with every change to what can or cannot be configured.
+> Status: the configuration is parsed and validated; the commands that use it are not built yet.
+
+## Where the file lives
+
+quarantine reads one optional TOML file:
+
+1. `$XDG_CONFIG_HOME/quarantine/config.toml`, when `XDG_CONFIG_HOME` is set to an absolute path.
+2. Otherwise `~/.config/quarantine/config.toml`.
+
+No file means every value takes its default. You only write the keys you want to change.
+
+## Strict by design
+
+- An unknown key (including a typo) is an error, never ignored.
+- A wrong type or an invalid value is an error.
+- Errors name the file, the line, the column and show the offending line, for example:
+
+  ```text
+  /Users/you/.config/quarantine/config.toml:3:1: unknown field `forward_agent`, expected one of `cpus`, `memory_gib`, `disk_gib`
+    3 | forward_agent = true
+  ```
+
+## Keys
+
+### `[vm]`: resources of every VM
+
+| Key | Type | Default | Allowed |
+| --- | --- | --- | --- |
+| `cpus` | integer | `4` | 1 up to the CPUs of your Mac |
+| `memory_gib` | integer | `6` | 2 up to the RAM of your Mac (GiB) |
+| `disk_gib` | integer | `40` | 10 to 500. A maximum: the disk only uses what the VM writes |
+
+The defaults are checked too: on a Mac with fewer than 4 CPUs or 6 GiB of RAM, set lower values.
+
+### `[network]`: guest networking
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `block_lan` | boolean | `true` | Block traffic from the VM to your local network (router, other devices, your Mac's LAN address). The Internet keeps working. |
+| `dns` | list of IP addresses | `["1.1.1.1", "9.9.9.9"]` | Resolvers used by the VM instead of your Mac's, so local and VPN names do not leak. At least one. |
+
+### `[tools]`: installed in the base VM
+
+| Key | Type | Default | Installs |
+| --- | --- | --- | --- |
+| `node` | boolean | `true` | Node.js (nvm), npm, pnpm |
+| `python` | boolean | `true` | Python 3, uv |
+| `docker` | boolean | `true` | Rootless Docker |
+
+### `[personal]`: your own setup, all off by default
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `neovim` | boolean | `false` | Copy your `~/.config/nvim`, with the same Neovim release and plugin versions as your Mac |
+| `starship` | boolean | `false` | Copy your Starship config |
+| `shell` | `"bash"` or `"zsh"` | `"bash"` | Login shell in the VM (zsh adds autosuggestions and syntax highlighting) |
+| `nvim_extras` | list of strings | `[]` | LazyVim extras enabled only inside the VM, e.g. `"lang.typescript"`. Lowercase letters, digits, `.`, `_`, `-` |
+| `clipboard` | boolean | `false` | Copy from the VM to your Mac clipboard (OSC 52). The VM never reads your clipboard |
+
+Nothing personal is copied unless you turn it on.
+
+## Example
+
+```toml
+[vm]
+memory_gib = 8
+
+[personal]
+neovim = true
+shell = "zsh"
+nvim_extras = ["lang.typescript", "lang.angular"]
+```
+
+## Not configurable (by design)
+
+These protections are fixed. There is no key for them, so they cannot be turned off by mistake.
+
+| Protection | Why it is fixed |
+| --- | --- |
+| No folders shared with the Mac | A shared folder is the shortest path to your files and keys |
+| No SSH agent forwarding, no host public keys copied | A forwarded agent lets the VM use your keys while you are connected |
+| No host credentials inside the VM | Nothing to steal if the project is malicious |
+| VM ports reachable only from `127.0.0.1` on the Mac | Apps running in the VM are not exposed to your network |
+| The Mac's own localhost is unreachable from the VM | Local services on your Mac (databases, dev servers) stay out of reach |
+| Host proxy settings are not copied | Proxy URLs can carry credentials |
+| Anonymous user inside the VM | Your name does not leak into the VM |
+| Docker is rootless and its socket is not shared with the Mac | Docker cannot become a door to the host |
+| Repositories are cloned only over `https://` | No other git transports, no credentials needed |
+| Dependencies and submodules are never installed or fetched automatically | You review the project before any of its code runs |
+| Each VM asks for its own `sudo` password when created | Code running as your user cannot silently become root |
+
+Status of these protections: they come from the prototype, where they were verified. In this
+project they will be enforced by the VM template and checked before opening a VM (planned tasks
+T4 and T5).

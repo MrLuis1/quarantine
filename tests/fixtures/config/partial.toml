@@ -1,0 +1,6 @@
+# Only what differs from the defaults.
+[vm]
+memory_gib = 8
+
+[personal]
+shell = "zsh"
