@@ -33,6 +33,16 @@ fn main() -> ExitCode {
             commands::new(&engine, ui, &TerminalPrompt, options)
         }),
         Command::Open { name } => commands::open(&engine, ui, &name),
+        Command::Doctor => quarantine::config::default_path_from_env()
+            .map_err(commands::Error::from)
+            .and_then(|path| {
+                commands::doctor(
+                    &engine,
+                    &mut io::stdout().lock(),
+                    &path,
+                    commands::load_config(),
+                )
+            }),
         Command::List => commands::list(&engine, &mut io::stdout().lock()),
         Command::Stop { name } => commands::stop(&engine, &ui, &name),
         Command::Rm { name, yes } => commands::rm(&engine, &ui, &TerminalPrompt, &name, yes),

@@ -45,6 +45,8 @@ pub enum Command {
         /// Sandbox name, as shown by `quarantine list`.
         name: String,
     },
+    /// Diagnose Lima, the configuration and the isolation of every VM (changes nothing).
+    Doctor,
     /// List the base VM and every sandbox with its status.
     #[command(visible_alias = "ls")]
     List,

@@ -3,6 +3,7 @@
 //! Commands receive the VM engine, a [`Prompt`] and an output writer, so they can be exercised
 //! with the scripted engine and never need a real VM or terminal in tests.
 
+mod doctor;
 mod init;
 mod names;
 mod sandbox;
@@ -12,6 +13,7 @@ use std::io::{self, Write};
 use crate::lima::{self, InstanceStatus, VmEngine};
 use crate::ui::{Prompt, Ui};
 
+pub use doctor::doctor;
 pub use init::init;
 pub use names::{
     BASE_INSTANCE, BASE_NAME, INSTANCE_PREFIX, MAX_NAME_LEN, base_instance, display_name,
@@ -76,6 +78,9 @@ pub enum Error {
     /// The sandbox password is not acceptable.
     #[error("invalid sandbox password: {0}")]
     InvalidPassword(String),
+    /// `doctor` found problems (already reported line by line).
+    #[error("doctor found {0} problem(s)")]
+    Unhealthy(usize),
     /// `git clone` failed inside the sandbox.
     #[error("git clone failed inside the sandbox: {0}")]
     CloneFailed(String),

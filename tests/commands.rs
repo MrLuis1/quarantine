@@ -823,3 +823,159 @@ mod new_and_open {
         );
     }
 }
+
+mod doctor {
+    use super::*;
+    use quarantine::config::Config;
+    use quarantine::lima::{ExecOutput, Version};
+    use quarantine::template;
+    use std::path::Path;
+
+    fn with_config(name: &str, status: &str, config: &Config) -> Instance {
+        let rendered: serde_json::Value = serde_json::from_str(&template::render(config)).unwrap();
+        let line = serde_json::json!({ "name": name, "status": status, "dir": "/tmp/x", "config": rendered });
+        parse_list_json(&line.to_string()).unwrap().remove(0)
+    }
+
+    fn version() -> Response {
+        Response::Version(Version::parse("limactl version 2.3.1").unwrap())
+    }
+
+    fn run(engine: &FakeEngine, config: Result<Config, Error>) -> (Result<(), Error>, String) {
+        let mut out = Vec::new();
+        let result = commands::doctor(
+            engine,
+            &mut out,
+            Path::new("/nonexistent/config.toml"),
+            config,
+        );
+        (result, String::from_utf8(out).unwrap())
+    }
+
+    #[test]
+    fn a_healthy_setup_reports_everything_good() {
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(Response::List(vec![with_config(
+                "quarantine-base",
+                "Stopped",
+                &Config::default(),
+            )]));
+        let (result, out) = run(&engine, Ok(Config::default()));
+        result.unwrap();
+        assert!(out.contains("✓ Lima 2.3.1"), "{out}");
+        assert!(out.contains("using the defaults"), "{out}");
+        assert!(
+            out.contains("✓ The base VM matches the current configuration"),
+            "{out}"
+        );
+        assert!(
+            out.contains("✓ base VM is isolated (stopped; configuration checked)"),
+            "{out}"
+        );
+        assert!(out.ends_with("Everything looks good.\n"), "{out}");
+    }
+
+    #[test]
+    fn a_changed_configuration_is_a_warning_naming_the_keys() {
+        let mut built = Config::default();
+        built.vm.memory_gib = 8;
+        built.tools.docker = false;
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(Response::List(vec![with_config(
+                "quarantine-base",
+                "Stopped",
+                &built,
+            )]));
+        let (result, out) = run(&engine, Ok(Config::default()));
+        result.unwrap();
+        assert!(out.contains("! The base VM was built with a different configuration (vm.memory_gib, tools.docker)"), "{out}");
+        assert!(
+            out.contains("quarantine init --rebuild") && out.contains("1 warning(s)"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn missing_base_is_a_warning() {
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(Response::List(vec![]));
+        let (result, out) = run(&engine, Ok(Config::default()));
+        result.unwrap();
+        assert!(out.contains("! There is no base VM yet"), "{out}");
+    }
+
+    #[test]
+    fn an_invalid_configuration_fails_but_the_rest_still_runs() {
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(Response::List(vec![with_config(
+                "quarantine-base",
+                "Stopped",
+                &Config::default(),
+            )]));
+        let bad = Error::InvalidPassword("stand-in config error".into());
+        let (result, out) = run(&engine, Err(bad));
+        assert!(matches!(result, Err(Error::Unhealthy(1))), "{result:?}");
+        assert!(
+            out.contains("✗ invalid sandbox password: stand-in config error"),
+            "{out}"
+        );
+        assert!(out.contains("base VM is isolated"), "{out}");
+    }
+
+    #[test]
+    fn a_weakened_stopped_sandbox_fails_from_its_configuration() {
+        let mut instance = with_config("quarantine-repo", "Stopped", &Config::default());
+        instance.config["mounts"] = serde_json::json!([{ "location": "~" }]);
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(Response::List(vec![
+                with_config("quarantine-base", "Stopped", &Config::default()),
+                instance,
+            ]));
+        let (result, out) = run(&engine, Ok(Config::default()));
+        assert!(matches!(result, Err(Error::Unhealthy(1))), "{result:?}");
+        assert!(out.contains("✗ sandbox repo is NOT isolated (stopped; configuration checked): no folders shared with the host"), "{out}");
+    }
+
+    #[test]
+    fn a_running_sandbox_gets_the_guest_checks() {
+        let exec = |code: i32, stdout: &str, stderr: &str| {
+            Response::Exec(ExecOutput {
+                code: Some(code),
+                stdout: stdout.into(),
+                stderr: stderr.into(),
+            })
+        };
+        let running = with_config("quarantine-repo", "Running", &Config::default());
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(Response::List(vec![running.clone()]))
+            .respond(Response::List(vec![running])) // policy lookup
+            .respond(exec(1, "", "")) // firewall missing
+            .respond(exec(1, "", ""))
+            .respond(exec(1, "", ""))
+            .respond(exec(1, "", "sudo: a password is required"));
+        let (result, out) = run(&engine, Ok(Config::default()));
+        assert!(matches!(result, Err(Error::Unhealthy(1))), "{result:?}");
+        assert!(
+            out.contains("sandbox repo is NOT isolated (fully checked): egress firewall loaded"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn an_unsupported_lima_fails() {
+        let engine = FakeEngine::new()
+            .respond(Response::Version(
+                Version::parse("limactl version 2.2.0").unwrap(),
+            ))
+            .respond(Response::List(vec![]));
+        let (result, out) = run(&engine, Ok(Config::default()));
+        assert!(result.is_err());
+        assert!(out.contains("✗ Lima 2.2.0 is not supported"), "{out}");
+    }
+}
