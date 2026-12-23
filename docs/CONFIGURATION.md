@@ -29,18 +29,18 @@ No file means every value takes its default. You only write the keys you want to
 
 | Key | Type | Default | Allowed |
 | --- | --- | --- | --- |
-| `cpus` | integer | `4` | 1 up to the CPUs of your Mac |
-| `memory_gib` | integer | `6` | 2 up to the RAM of your Mac (GiB, read with `/usr/sbin/sysctl`) |
+| `cpus` | integer | `4` | 1 up to the CPUs of your computer |
+| `memory_gib` | integer | `6` | 2 up to the RAM of your computer (GiB, read with `/usr/sbin/sysctl`) |
 | `disk_gib` | integer | `40` | 10 to 500. A maximum: the disk only uses what the VM writes |
 
-The defaults are checked too: on a Mac with fewer than 4 CPUs or 6 GiB of RAM, set lower values.
+The defaults are checked too: on a computer with fewer than 4 CPUs or 6 GiB of RAM, set lower values.
 
 ### `[network]`: guest networking
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `block_lan` | boolean | `true` | Block traffic from the VM to your local network (router, other devices, your Mac's LAN address). The Internet keeps working. |
-| `dns` | list of IP addresses | `["1.1.1.1", "9.9.9.9"]` | The only resolvers the VM may query (enforced by its firewall whether or not `block_lan` is on), so local and VPN names do not leak through your Mac. At least one, no duplicates. Loopback, `0.0.0.0` and multicast addresses are rejected; local-network addresses (`192.168.x.x`, `10.x.x.x`, …) are rejected while `block_lan = true`. |
+| `block_lan` | boolean | `true` | Block traffic from the VM to your local network (router, other devices, your computer's LAN address). The Internet keeps working. |
+| `dns` | list of IP addresses | `["1.1.1.1", "9.9.9.9"]` | The only resolvers the VM may query (enforced by its firewall whether or not `block_lan` is on), so local and VPN names do not leak through your computer. At least one, no duplicates. Loopback, `0.0.0.0` and multicast addresses are rejected; local-network addresses (`192.168.x.x`, `10.x.x.x`, …) are rejected while `block_lan = true`. |
 
 ### `[tools]`: installed in the base VM
 
@@ -54,15 +54,15 @@ The defaults are checked too: on a Mac with fewer than 4 CPUs or 6 GiB of RAM, s
 
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `neovim` | boolean | `false` | Copy your `~/.config/nvim`, with the same Neovim release and plugin versions as your Mac |
+| `neovim` | boolean | `false` | Copy your `~/.config/nvim`, with the same Neovim release and plugin versions as your computer |
 | `starship` | boolean | `false` | Copy your Starship config |
 | `shell` | `"bash"` or `"zsh"` | `"bash"` | Login shell in the VM (zsh adds autosuggestions and syntax highlighting) |
 | `nvim_extras` | list of strings | `[]` | LazyVim extras enabled only inside the VM, e.g. `"lang.typescript"`. Must start with a lowercase letter; only lowercase letters, digits, `.`, `_`, `-`; at most 100 characters; no duplicates |
-| `clipboard` | boolean | `false` | Copy from the VM to your Mac clipboard (OSC 52). The VM never reads your clipboard |
+| `clipboard` | boolean | `false` | Copy from the VM to your computer clipboard (OSC 52). The VM never reads your clipboard |
 
 Nothing personal is copied unless you turn it on, and quarantine never installs something you did
 not ask for to fill a gap: with `neovim = true`, Neovim and `~/.config/nvim` must exist on your
-Mac, and `nvim_extras` needs a LazyVim configuration. Otherwise `quarantine init` stops before
+computer, and `nvim_extras` needs a LazyVim configuration. Otherwise `quarantine init` stops before
 touching any VM and says what is missing. `clipboard` and `nvim_extras` require `neovim = true`.
 A Neovim configuration that does not use lazy.nvim is copied as is.
 
@@ -70,7 +70,7 @@ The personal setup is applied to the base VM by `quarantine init` and recorded i
 `quarantine doctor` warns when you change it and the base needs `quarantine init --rebuild`.
 
 Status: every personal option is applied (verified on a real VM). With `neovim = true` the VM gets
-the same Neovim release as your Mac and your plugins at the commits in your `lazy-lock.json`
+the same Neovim release as your computer and your plugins at the commits in your `lazy-lock.json`
 (restored, never updated); `nvim_extras` are added only to the VM's copy of `lazyvim.json`; language
 servers that LazyVim installs through Mason download on first use inside the VM.
 
@@ -95,15 +95,15 @@ These protections are fixed. There is no key for them, so they cannot be turned 
 
 | Protection | Why it is fixed |
 | --- | --- |
-| No folders shared with the Mac | A shared folder is the shortest path to your files and keys |
+| No folders shared with the computer | A shared folder is the shortest path to your files and keys |
 | No SSH agent forwarding, no host public keys copied | A forwarded agent lets the VM use your keys while you are connected |
 | No host credentials inside the VM | Nothing to steal if the project is malicious |
-| VM ports reachable only from `127.0.0.1` on the Mac | Apps running in the VM are not exposed to your network |
-| The Mac's own localhost is unreachable from the VM | Local services on your Mac (databases, dev servers) stay out of reach |
-| DNS only to the configured resolvers, never through your Mac | Your Mac's resolver knows local and VPN names |
+| VM ports reachable only from `127.0.0.1` on the computer | Apps running in the VM are not exposed to your network |
+| The computer's own localhost is unreachable from the VM | Local services on your computer (databases, dev servers) stay out of reach |
+| DNS only to the configured resolvers, never through your computer | Your computer's resolver knows local and VPN names |
 | Host proxy settings are not copied | Proxy URLs can carry credentials |
 | Anonymous user inside the VM | Your name does not leak into the VM |
-| Docker is rootless and its socket is not shared with the Mac | Docker cannot become a door to the host |
+| Docker is rootless and its socket is not shared with the computer | Docker cannot become a door to the host |
 | Repositories are cloned only over `https://` | No other git transports, no credentials needed |
 | Dependencies and submodules are never installed or fetched automatically | You review the project before any of its code runs |
 | Each VM asks for its own `sudo` password when created | Code running as your user cannot silently become root |

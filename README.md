@@ -14,10 +14,25 @@ it with everything in it.
 
 ## Why
 
-Cloning a stranger's repository and running `npm install` runs their code on your machine, with
-access to your SSH keys, tokens, browser sessions and network. Fake technical interviews use
-exactly that. quarantine keeps that code in a VM that shares nothing with your Mac. See
-[THREAT_MODEL.md](THREAT_MODEL.md) for what is and is not protected.
+Working with a stranger's repository runs their code on your machine far more often than it
+seems, and long before you read it:
+
+- **Installing dependencies**: `postinstall` scripts (npm, pnpm, yarn), `setup.py` (pip),
+  `build.rs` (cargo), native extensions, and any malicious or hijacked package deep in the
+  dependency tree.
+- **Building, testing and running**: `Makefile`s, Gradle and Maven plugins, test suites, dev
+  servers, `docker compose` files that mount your home folder or run privileged containers.
+- **Just opening it**: editor tasks and workspace settings, `.envrc` files (direnv), git hooks
+  installed by tools such as husky, and AI coding agents that follow instructions hidden in the
+  repository.
+
+All of that runs with your user's access: SSH keys, cloud and GitHub tokens, `.env` files, browser
+sessions, password managers and crypto wallets, plus every device and service on your network.
+
+quarantine moves all of it into a disposable VM that shares nothing with your computer: no
+folders, no keys, no credentials, no access to your local network or to your computer's own
+services. If something malicious runs, it finds an empty machine, and deleting the sandbox
+removes it. See [THREAT_MODEL.md](THREAT_MODEL.md) for what is and is not protected.
 
 ## Status
 
@@ -59,9 +74,9 @@ Inside a sandbox:
 - Install system packages (`sudo apt ...`) **before** running project code.
 - If the repository has git submodules, `quarantine new` says so; review `.gitmodules`, then
   run `git submodule update --init --recursive`.
-- Apps you start are reachable on your Mac at `http://localhost:<port>`. Open them in a private
+- Apps you start are reachable on your computer at `http://localhost:<port>`. Open them in a private
   window.
-- `exit` returns to your Mac; the sandbox keeps running until `quarantine stop`.
+- `exit` returns to your computer; the sandbox keeps running until `quarantine stop`.
 
 `quarantine new` options: `--name <name>`, `--no-open`, and `--password-stdin` (read the
 password from stdin, for scripts).
@@ -70,7 +85,7 @@ password from stdin, for scripts).
 
 Optional, at `~/.config/quarantine/config.toml`: VM resources, DNS resolvers, local-network
 blocking, which tools the base VM gets (Node, Python, Docker) and your personal setup (zsh,
-Starship, your Neovim with the same versions as your Mac, clipboard). The isolation itself is not
+Starship, your Neovim with the same versions as on your computer, clipboard). The isolation itself is not
 configurable. Everything is described in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ```toml
