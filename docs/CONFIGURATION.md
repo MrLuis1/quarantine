@@ -40,7 +40,7 @@ The defaults are checked too: on a Mac with fewer than 4 CPUs or 6 GiB of RAM, s
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `block_lan` | boolean | `true` | Block traffic from the VM to your local network (router, other devices, your Mac's LAN address). The Internet keeps working. |
-| `dns` | list of IP addresses | `["1.1.1.1", "9.9.9.9"]` | Resolvers used by the VM instead of your Mac's, so local and VPN names do not leak. At least one, no duplicates. Loopback, `0.0.0.0` and multicast addresses are rejected; local-network addresses (`192.168.x.x`, `10.x.x.x`, …) are rejected while `block_lan = true`. |
+| `dns` | list of IP addresses | `["1.1.1.1", "9.9.9.9"]` | The only resolvers the VM may query (enforced by its firewall whether or not `block_lan` is on), so local and VPN names do not leak through your Mac. At least one, no duplicates. Loopback, `0.0.0.0` and multicast addresses are rejected; local-network addresses (`192.168.x.x`, `10.x.x.x`, …) are rejected while `block_lan = true`. |
 
 ### `[tools]`: installed in the base VM
 
@@ -85,6 +85,7 @@ These protections are fixed. There is no key for them, so they cannot be turned 
 | No host credentials inside the VM | Nothing to steal if the project is malicious |
 | VM ports reachable only from `127.0.0.1` on the Mac | Apps running in the VM are not exposed to your network |
 | The Mac's own localhost is unreachable from the VM | Local services on your Mac (databases, dev servers) stay out of reach |
+| DNS only to the configured resolvers, never through your Mac | Your Mac's resolver knows local and VPN names |
 | Host proxy settings are not copied | Proxy URLs can carry credentials |
 | Anonymous user inside the VM | Your name does not leak into the VM |
 | Docker is rootless and its socket is not shared with the Mac | Docker cannot become a door to the host |
@@ -92,6 +93,5 @@ These protections are fixed. There is no key for them, so they cannot be turned 
 | Dependencies and submodules are never installed or fetched automatically | You review the project before any of its code runs |
 | Each VM asks for its own `sudo` password when created | Code running as your user cannot silently become root |
 
-Status of these protections: they come from the prototype, where they were verified. In this
-project they will be enforced by the VM template and checked before opening a VM (planned tasks
-T4 and T5).
+Status: the VM template enforces these settings and was verified on a real VM (T4). The checks
+before opening a VM (T5) and the per-VM `sudo` password set on creation (T6) are not built yet.
