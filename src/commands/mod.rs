@@ -11,7 +11,8 @@ use crate::lima::{self, InstanceStatus, VmEngine};
 use crate::ui::{Prompt, Ui};
 
 pub use names::{
-    BASE_INSTANCE, INSTANCE_PREFIX, MAX_NAME_LEN, base_instance, display_name, sandbox_instance,
+    BASE_INSTANCE, BASE_NAME, INSTANCE_PREFIX, MAX_NAME_LEN, base_instance, display_name,
+    sandbox_instance,
 };
 
 /// Result alias for [`Error`].
@@ -55,36 +56,42 @@ pub enum Error {
 ///
 /// [`Error::Engine`] if Lima cannot be queried, [`Error::Io`] if writing fails.
 pub fn list(engine: &dyn VmEngine, out: &mut dyn Write) -> Result<()> {
-    let mut rows: Vec<(String, String)> = engine
-        .list()?
-        .into_iter()
-        .filter_map(|i| display_name(&i.name).map(|n| (n.to_owned(), status_label(&i.status))))
-        .collect();
-    rows.sort();
-    let base = rows
-        .iter()
-        .position(|(n, _)| n == "base")
-        .map(|i| rows.remove(i));
-    if rows.is_empty() && base.is_none() {
+    const NAME_HEADER: &str = "NAME";
+
+    // Split quarantine's instances into the base and the sandboxes (sorted by name).
+    let mut base = None;
+    let mut sandboxes = Vec::new();
+    for instance in engine.list()? {
+        let Some(name) = display_name(&instance.name) else {
+            continue;
+        };
+        let row = (name.to_owned(), status_label(&instance.status));
+        if name == BASE_NAME {
+            base = Some(row)
+        } else {
+            sandboxes.push(row)
+        }
+    }
+    sandboxes.sort();
+
+    if sandboxes.is_empty() && base.is_none() {
         writeln!(out, "No VMs yet. Build the base with `quarantine init`.")?;
         return Ok(());
     }
-    let width = rows
+    let width = sandboxes
         .iter()
         .chain(base.iter())
         .map(|(n, _)| n.len())
-        .max()
-        .unwrap_or(4)
-        .max(4);
-    writeln!(out, "{:<width$}  STATUS", "NAME")?;
-    for (name, status) in &rows {
+        .fold(NAME_HEADER.len(), usize::max);
+    writeln!(out, "{NAME_HEADER:<width$}  STATUS")?;
+    for (name, status) in &sandboxes {
         writeln!(out, "{name:<width$}  {status}")?;
     }
     match base {
         Some((name, status)) => writeln!(out, "{name:<width$}  {status}  (base)")?,
         None => writeln!(out, "(no base VM: run `quarantine init`)")?,
     }
-    if rows.is_empty() {
+    if sandboxes.is_empty() {
         writeln!(
             out,
             "No sandboxes yet. Create one with `quarantine new <https-url>`."
@@ -115,7 +122,9 @@ pub fn stop(engine: &dyn VmEngine, ui: &Ui, name: &str) -> Result<()> {
 ///
 /// # Errors
 ///
-/// [`Error::Cancelled`] if the user declines, plus the errors of [`stop`].
+/// [`Error::InvalidName`], [`Error::NotFound`], [`Error::Engine`], [`Error::Io`] when no
+/// terminal is available to confirm, and [`Error::Cancelled`] if the user declines. A running
+/// sandbox is deleted directly (the engine forces the deletion).
 pub fn rm(
     engine: &dyn VmEngine,
     ui: &Ui,

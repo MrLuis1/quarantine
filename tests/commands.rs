@@ -169,3 +169,39 @@ fn rm_with_yes_does_not_ask() {
     commands::rm(&engine, &Ui::new(), &prompt, "x", true).unwrap();
     assert_eq!(prompt.asked.get(), 0);
 }
+
+#[test]
+fn rm_of_a_missing_sandbox_is_not_found_and_asks_nothing() {
+    let engine = FakeEngine::new().respond(listed(&[]));
+    let prompt = Answer::new(true);
+    let err = commands::rm(&engine, &Ui::new(), &prompt, "ghost", false).unwrap_err();
+    assert!(matches!(err, Error::NotFound(_)), "{err:?}");
+    assert_eq!(prompt.asked.get(), 0);
+}
+
+#[test]
+fn engine_failures_reach_the_caller() {
+    let failure = || quarantine::lima::Error::CommandFailed {
+        command: "limactl delete".to_owned(),
+        code: Some(1),
+        stderr: "boom".to_owned(),
+    };
+    let engine = FakeEngine::new()
+        .respond(listed(&[("quarantine-x", "Stopped")]))
+        .fail(failure());
+    let err = commands::rm(&engine, &Ui::new(), &Answer::new(true), "x", true).unwrap_err();
+    assert!(
+        matches!(err, Error::Engine(_)) && err.to_string().contains("boom"),
+        "{err}"
+    );
+
+    let engine = FakeEngine::new()
+        .respond(listed(&[("quarantine-x", "Running")]))
+        .fail(failure());
+    let err = commands::stop(&engine, &Ui::new(), "x").unwrap_err();
+    assert!(matches!(err, Error::Engine(_)), "{err:?}");
+
+    let engine = FakeEngine::new().fail(failure());
+    let err = commands::list(&engine, &mut Vec::new()).unwrap_err();
+    assert!(matches!(err, Error::Engine(_)), "{err:?}");
+}

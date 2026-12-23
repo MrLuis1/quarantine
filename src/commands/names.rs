@@ -7,6 +7,9 @@ use super::{Error, Result};
 /// Prefix of every Lima instance quarantine manages.
 pub const INSTANCE_PREFIX: &str = "quarantine-";
 
+/// User-facing name of the base VM, reserved for it.
+pub const BASE_NAME: &str = "base";
+
 /// Lima instance name of the base VM.
 pub const BASE_INSTANCE: &str = "quarantine-base";
 
@@ -14,18 +17,15 @@ pub const BASE_INSTANCE: &str = "quarantine-base";
 pub const MAX_NAME_LEN: usize = InstanceName::MAX_LEN - INSTANCE_PREFIX.len();
 
 /// The base VM's instance name.
-#[must_use]
-pub fn base_instance() -> InstanceName {
-    // BASE_INSTANCE satisfies InstanceName's rules (checked by a test); fall back defensively.
-    InstanceName::new(BASE_INSTANCE).unwrap_or_else(|_| unreachable_base())
-}
-
-#[allow(
-    clippy::panic,
-    reason = "BASE_INSTANCE is a valid constant, enforced by a unit test"
-)]
-fn unreachable_base() -> InstanceName {
-    panic!("BASE_INSTANCE is not a valid instance name")
+///
+/// # Errors
+///
+/// Never in practice: [`BASE_INSTANCE`] is a valid name (checked by a unit test).
+pub fn base_instance() -> Result<InstanceName> {
+    InstanceName::new(BASE_INSTANCE).map_err(|e| Error::InvalidName {
+        name: BASE_INSTANCE.to_owned(),
+        reason: e.to_string(),
+    })
 }
 
 /// The instance name for a user-facing sandbox name such as `my-repo`.
@@ -39,7 +39,7 @@ pub fn sandbox_instance(name: &str) -> Result<InstanceName> {
         name: name.to_owned(),
         reason: reason.to_owned(),
     };
-    if name == "base" {
+    if name == BASE_NAME {
         return Err(invalid("`base` is reserved for the base VM"));
     }
     if name.is_empty() || name.len() > MAX_NAME_LEN {
@@ -72,6 +72,7 @@ mod tests {
     #[test]
     fn base_instance_name_is_valid() {
         assert!(InstanceName::new(BASE_INSTANCE).is_ok());
-        assert_eq!(display_name(BASE_INSTANCE), Some("base"));
+        assert_eq!(display_name(BASE_INSTANCE), Some(BASE_NAME));
+        assert_eq!(base_instance().unwrap().as_str(), BASE_INSTANCE);
     }
 }
