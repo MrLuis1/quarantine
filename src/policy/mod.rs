@@ -286,7 +286,7 @@ pub fn inspect(engine: &dyn VmEngine, name: &InstanceName, role: Role) -> Result
         });
     }
     let mut findings = check_config(&instance.config);
-    findings.extend(check_guest(engine, name, role)?);
+    findings.extend(check_guest(engine, name, role, &instance.config)?);
     Ok(Report {
         instance: instance.name,
         findings,
@@ -318,6 +318,7 @@ fn check_guest(
     engine: &dyn VmEngine,
     name: &InstanceName,
     role: Role,
+    config: &Value,
 ) -> Result<Vec<Finding>, Error> {
     let mut findings = Vec::new();
 
@@ -334,13 +335,10 @@ fn check_guest(
         ],
         None,
     )?;
-    let rules = String::from_utf8_lossy(&firewall.stdout);
-    let outcome = if !firewall.success() {
-        Outcome::Fail(format!("table inet {FIREWALL_TABLE} is not loaded"))
-    } else if !rules.contains("udp dport 53 reject") {
-        Outcome::Fail("the DNS restriction rules are missing".to_owned())
+    let outcome = if firewall.success() {
+        firewall_rules(&String::from_utf8_lossy(&firewall.stdout), config)
     } else {
-        Outcome::Pass
+        Outcome::Fail(format!("table inet {FIREWALL_TABLE} is not loaded"))
     };
     findings.push(finding(Check::FirewallLoaded, outcome));
 
@@ -356,39 +354,85 @@ fn check_guest(
         ],
         None,
     )?;
-    let mounted = String::from_utf8_lossy(&mounts.stdout).trim().to_owned();
-    findings.push(finding(
-        Check::NoGuestMounts,
-        if mounted.is_empty() {
-            Outcome::Pass
-        } else {
-            Outcome::Fail(format!("mounted: {mounted}"))
-        },
-    ));
+    // findmnt exits 1 with no output when nothing matches; anything else is not a clean answer.
+    let mounted = text(&mounts.stdout);
+    let outcome = match mounts.code {
+        Some(0 | 1) if mounted.is_empty() && text(&mounts.stderr).is_empty() => Outcome::Pass,
+        Some(0) => Outcome::Fail(format!("mounted: {mounted}")),
+        _ => probe_failed("findmnt", &mounts),
+    };
+    findings.push(finding(Check::NoGuestMounts, outcome));
 
+    // printenv exits 1 with no output when the variable is unset.
     let agent = engine.exec(name, &["printenv", "SSH_AUTH_SOCK"], None)?;
-    let socket = String::from_utf8_lossy(&agent.stdout).trim().to_owned();
-    findings.push(finding(
-        Check::NoGuestAgent,
-        if socket.is_empty() {
-            Outcome::Pass
-        } else {
-            Outcome::Fail(format!("SSH_AUTH_SOCK={socket}"))
-        },
-    ));
+    let outcome = match agent.code {
+        Some(1) if text(&agent.stdout).is_empty() => Outcome::Pass,
+        Some(0) => Outcome::Fail(format!("SSH_AUTH_SOCK={}", text(&agent.stdout))),
+        _ => probe_failed("printenv", &agent),
+    };
+    findings.push(finding(Check::NoGuestAgent, outcome));
 
     if role == Role::Sandbox {
+        // Only sudo's own refusal counts; a missing or broken sudo is not proof of a password.
         let sudo = engine.exec(name, &["sudo", "-n", "true"], None)?;
-        findings.push(finding(
-            Check::SudoNeedsPassword,
-            if sudo.success() {
-                Outcome::Fail("sudo runs without a password".to_owned())
-            } else {
-                Outcome::Pass
-            },
-        ));
+        let outcome = if sudo.success() {
+            Outcome::Fail("sudo runs without a password".to_owned())
+        } else if text(&sudo.stderr).contains("a password is required") {
+            Outcome::Pass
+        } else {
+            probe_failed("sudo -n true", &sudo)
+        };
+        findings.push(finding(Check::SudoNeedsPassword, outcome));
     }
     Ok(findings)
+}
+
+/// The loaded ruleset must restrict DNS to the resolvers this VM was created with and, when
+/// `block_lan` is on, block the local network. Expectations come from the Lima params of the
+/// instance; if they are missing the check fails.
+fn firewall_rules(rules: &str, config: &Value) -> Outcome {
+    let param = |key: &str| {
+        config
+            .pointer(&format!("/param/{key}"))
+            .and_then(Value::as_str)
+    };
+    let (Some(block_lan), Some(v4), Some(v6)) = (
+        param("QUARANTINE_BLOCK_LAN"),
+        param("QUARANTINE_DNS_V4"),
+        param("QUARANTINE_DNS_V6"),
+    ) else {
+        return Outcome::Fail("the VM does not record its expected firewall settings".to_owned());
+    };
+    if !rules.contains("udp dport 53 reject") || !rules.contains("tcp dport 53 reject") {
+        return Outcome::Fail("the DNS restriction rules are missing".to_owned());
+    }
+    if let Some(missing) = v4
+        .split_whitespace()
+        .chain(v6.split_whitespace())
+        .find(|ip| !rules.contains(ip))
+    {
+        return Outcome::Fail(format!(
+            "the configured DNS resolver {missing} is not allowed"
+        ));
+    }
+    if block_lan == "true" && !rules.contains("192.168.0.0/16") {
+        return Outcome::Fail("the local-network block is missing".to_owned());
+    }
+    Outcome::Pass
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).trim().to_owned()
+}
+
+fn probe_failed(command: &str, output: &lima::ExecOutput) -> Outcome {
+    let code = output
+        .code
+        .map_or_else(|| "a signal".to_owned(), |c| format!("exit {c}"));
+    Outcome::Fail(format!(
+        "could not check (`{command}` ended with {code}: {})",
+        text(&output.stderr)
+    ))
 }
 
 fn finding(check: Check, outcome: Outcome) -> Finding {

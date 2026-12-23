@@ -24,14 +24,33 @@ fn name() -> InstanceName {
 }
 
 fn exec(code: i32, stdout: &str) -> Response {
+    exec_err(code, stdout, "")
+}
+
+fn exec_err(code: i32, stdout: &str, stderr: &str) -> Response {
     Response::Exec(ExecOutput {
         code: Some(code),
         stdout: stdout.as_bytes().to_vec(),
-        stderr: Vec::new(),
+        stderr: stderr.as_bytes().to_vec(),
     })
 }
 
-const FIREWALL_OK: &str = "table inet quarantine_fw {\n  udp dport 53 reject\n}\n";
+/// What `nft list table` prints in a VM created with the default config.
+const FIREWALL_OK: &str = "table inet quarantine_fw {
+	chain output {
+		ip daddr { 1.1.1.1, 9.9.9.9 } udp dport 53 accept
+		ip daddr { 1.1.1.1, 9.9.9.9 } tcp dport 53 accept
+		udp dport 53 reject
+		tcp dport 53 reject
+		ip daddr { 10.0.0.0/8, 192.168.0.0/16 } reject
+	}
+}
+";
+
+/// `sudo -n true` refusing because a password is needed.
+fn sudo_refuses() -> Response {
+    exec_err(1, "", "sudo: a password is required")
+}
 
 /// A healthy guest: firewall loaded, nothing mounted, no agent, sudo needs a password.
 fn healthy_guest(engine: FakeEngine, role: Role) -> FakeEngine {
@@ -40,7 +59,7 @@ fn healthy_guest(engine: FakeEngine, role: Role) -> FakeEngine {
         .respond(exec(1, ""))
         .respond(exec(1, ""));
     if role == Role::Sandbox {
-        engine.respond(exec(1, ""))
+        engine.respond(sudo_refuses())
     } else {
         engine
     }
@@ -235,4 +254,109 @@ fn a_stopped_vm_cannot_be_checked() {
     let err = policy::inspect(&engine, &name(), Role::Sandbox).unwrap_err();
     assert!(matches!(err, Error::NotRunning { .. }), "{err:?}");
     assert!(err.to_string().contains("not running"));
+}
+
+/// Runs the guest checks of a sandbox with the given four answers.
+fn sandbox_with(
+    firewall: Response,
+    mounts: Response,
+    agent: Response,
+    sudo: Response,
+) -> policy::Report {
+    let engine = FakeEngine::new()
+        .respond(Response::List(vec![instance("Running", &our_config())]))
+        .respond(firewall)
+        .respond(mounts)
+        .respond(agent)
+        .respond(sudo);
+    policy::inspect(&engine, &name(), Role::Sandbox).unwrap()
+}
+
+fn failed_because(report: &policy::Report, check: Check, text: &str) {
+    match outcome(&report.findings, check) {
+        Outcome::Fail(why) => assert!(why.contains(text), "{check:?}: {why}"),
+        Outcome::Pass => panic!("{check:?} passed, expected a failure containing {text:?}"),
+    }
+}
+
+#[test]
+fn broken_probes_fail_closed() {
+    let report = sandbox_with(
+        exec(0, FIREWALL_OK),
+        exec_err(127, "", "findmnt: command not found"),
+        exec_err(127, "", "printenv: command not found"),
+        exec_err(1, "", "sudo: unable to resolve host"),
+    );
+    failed_because(&report, Check::NoGuestMounts, "could not check");
+    failed_because(&report, Check::NoGuestAgent, "could not check");
+    failed_because(&report, Check::SudoNeedsPassword, "could not check");
+    assert_eq!(
+        outcome(&report.findings, Check::FirewallLoaded),
+        &Outcome::Pass
+    );
+}
+
+#[test]
+fn findmnt_errors_with_empty_output_are_not_a_pass() {
+    let report = sandbox_with(
+        exec(0, FIREWALL_OK),
+        exec_err(1, "", "findmnt: unknown filesystem type"),
+        exec(1, ""),
+        sudo_refuses(),
+    );
+    failed_because(&report, Check::NoGuestMounts, "unknown filesystem type");
+}
+
+#[test]
+fn the_firewall_must_allow_the_configured_resolvers_and_block_the_lan() {
+    let missing_resolver = FIREWALL_OK.replace("9.9.9.9", "8.8.8.8");
+    let report = sandbox_with(
+        exec(0, &missing_resolver),
+        exec(1, ""),
+        exec(1, ""),
+        sudo_refuses(),
+    );
+    failed_because(&report, Check::FirewallLoaded, "9.9.9.9 is not allowed");
+
+    let no_lan_block =
+        FIREWALL_OK.replace("\t\tip daddr { 10.0.0.0/8, 192.168.0.0/16 } reject\n", "");
+    let report = sandbox_with(
+        exec(0, &no_lan_block),
+        exec(1, ""),
+        exec(1, ""),
+        sudo_refuses(),
+    );
+    failed_because(
+        &report,
+        Check::FirewallLoaded,
+        "local-network block is missing",
+    );
+}
+
+#[test]
+fn without_block_lan_the_lan_rules_are_not_required() {
+    let mut config = our_config();
+    set(&mut config, "/param/QUARANTINE_BLOCK_LAN", json!("false"));
+    let rules = FIREWALL_OK.replace("\t\tip daddr { 10.0.0.0/8, 192.168.0.0/16 } reject\n", "");
+    let engine = FakeEngine::new()
+        .respond(Response::List(vec![instance("Running", &config)]))
+        .respond(exec(0, &rules))
+        .respond(exec(1, ""))
+        .respond(exec(1, ""))
+        .respond(sudo_refuses());
+    let report = policy::ensure_isolated(&engine, &name(), Role::Sandbox).unwrap();
+    assert!(report.is_isolated());
+}
+
+#[test]
+fn a_vm_without_recorded_firewall_settings_fails() {
+    let mut config = our_config();
+    config.as_object_mut().unwrap().remove("param");
+    let engine = FakeEngine::new()
+        .respond(Response::List(vec![instance("Running", &config)]))
+        .respond(exec(0, FIREWALL_OK))
+        .respond(exec(1, ""))
+        .respond(exec(1, ""));
+    let report = policy::inspect(&engine, &name(), Role::Base).unwrap();
+    failed_because(&report, Check::FirewallLoaded, "expected firewall settings");
 }
