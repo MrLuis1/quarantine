@@ -1,4 +1,5 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+# Proper nouns written in docs without backticks; ".." keeps clippy's default list.
 doc-valid-idents = ["LazyVim", ".."]

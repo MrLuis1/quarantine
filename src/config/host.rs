@@ -6,6 +6,8 @@ use std::thread;
 use super::{Error, Result};
 
 const GIB: u64 = 1024 * 1024 * 1024;
+/// Absolute path so a manipulated `PATH` cannot substitute the binary. macOS only (v0.1 scope).
+const SYSCTL: &str = "/usr/sbin/sysctl";
 
 /// CPUs and memory available on the host.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +19,9 @@ pub struct HostLimits {
 }
 
 impl HostLimits {
-    /// Reads the limits of this machine (`available_parallelism` and `sysctl -n hw.memsize`).
+    /// Reads the limits of this machine (`available_parallelism` and `/usr/sbin/sysctl -n hw.memsize`).
+    ///
+    /// macOS only: other platforms need their own memory probe when they are supported.
     ///
     /// # Errors
     ///
@@ -28,7 +32,7 @@ impl HostLimits {
                 reason: format!("CPU count: {err}"),
             })?
             .get();
-        let output = Command::new("sysctl")
+        let output = Command::new(SYSCTL)
             .args(["-n", "hw.memsize"])
             .stdin(Stdio::null())
             .stderr(Stdio::null())

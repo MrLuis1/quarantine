@@ -30,6 +30,9 @@ pub const MIN_MEMORY_GIB: u32 = 2;
 pub const MIN_DISK_GIB: u32 = 10;
 /// Maximum disk size in GiB.
 pub const MAX_DISK_GIB: u32 = 500;
+/// Maximum length of a LazyVim extra name: a safety cap far above real names
+/// (`lang.typescript` is 15 characters), not a LazyVim rule.
+pub const MAX_NVIM_EXTRA_LEN: usize = 100;
 
 /// The whole configuration.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
@@ -164,7 +167,7 @@ impl TryFrom<String> for NvimExtra {
 
     fn try_from(value: String) -> std::result::Result<Self, Self::Error> {
         let valid = !value.is_empty()
-            && value.len() <= 100
+            && value.len() <= MAX_NVIM_EXTRA_LEN
             && value.starts_with(|c: char| c.is_ascii_lowercase())
             && value.chars().all(|c| {
                 c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-')
@@ -173,8 +176,9 @@ impl TryFrom<String> for NvimExtra {
             Ok(Self(value))
         } else {
             Err(format!(
-                "invalid LazyVim extra {value:?}: use lowercase letters, digits, '.', '_' or '-' \
-                 (for example \"lang.typescript\")"
+                "invalid LazyVim extra {value:?}: it must start with a lowercase letter, contain only \
+                 lowercase letters, digits, '.', '_' or '-', and be at most {MAX_NVIM_EXTRA_LEN} \
+                 characters (for example \"lang.typescript\")"
             ))
         }
     }
@@ -240,8 +244,48 @@ impl Config {
                 "needs at least one resolver (omit the key to use the defaults)".to_owned(),
             );
         }
+        for (i, ip) in self.network.dns.iter().enumerate() {
+            if let Some(reason) = unusable_resolver(*ip, self.network.block_lan) {
+                return invalid("network.dns", ip.to_string(), reason.to_owned());
+            }
+            if self.network.dns[..i].contains(ip) {
+                return invalid("network.dns", ip.to_string(), "is listed twice".to_owned());
+            }
+        }
+        for (i, extra) in self.personal.nvim_extras.iter().enumerate() {
+            if self.personal.nvim_extras[..i].contains(extra) {
+                return invalid(
+                    "personal.nvim_extras",
+                    format!("{:?}", extra.as_str()),
+                    "is listed twice".to_owned(),
+                );
+            }
+        }
         Ok(())
     }
+}
+
+/// Why `ip` cannot be a guest resolver, if it cannot.
+///
+/// Loopback, unspecified and multicast addresses never work from the guest. Private, link-local
+/// and shared (CGNAT) addresses are on the local network: they are blocked while `block_lan` is
+/// on, and would leak local names anyway.
+fn unusable_resolver(ip: IpAddr, block_lan: bool) -> Option<&'static str> {
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
+        return Some("is not a usable resolver (loopback, unspecified or multicast)");
+    }
+    let local = match ip {
+        IpAddr::V4(v4) => {
+            v4.is_private()
+                || v4.is_link_local()
+                || (v4.octets()[0] == 100 && v4.octets()[1] & 0xc0 == 64)
+        }
+        IpAddr::V6(v6) => v6.is_unique_local() || v6.is_unicast_link_local(),
+    };
+    (local && block_lan).then_some(
+        "is on the local network, which is blocked while `network.block_lan = true`; \
+         use a public resolver",
+    )
 }
 
 /// Loads and validates the configuration at `path`; a missing file yields the defaults.

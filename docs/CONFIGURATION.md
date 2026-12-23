@@ -30,7 +30,7 @@ No file means every value takes its default. You only write the keys you want to
 | Key | Type | Default | Allowed |
 | --- | --- | --- | --- |
 | `cpus` | integer | `4` | 1 up to the CPUs of your Mac |
-| `memory_gib` | integer | `6` | 2 up to the RAM of your Mac (GiB) |
+| `memory_gib` | integer | `6` | 2 up to the RAM of your Mac (GiB, read with `/usr/sbin/sysctl`) |
 | `disk_gib` | integer | `40` | 10 to 500. A maximum: the disk only uses what the VM writes |
 
 The defaults are checked too: on a Mac with fewer than 4 CPUs or 6 GiB of RAM, set lower values.
@@ -40,7 +40,7 @@ The defaults are checked too: on a Mac with fewer than 4 CPUs or 6 GiB of RAM, s
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `block_lan` | boolean | `true` | Block traffic from the VM to your local network (router, other devices, your Mac's LAN address). The Internet keeps working. |
-| `dns` | list of IP addresses | `["1.1.1.1", "9.9.9.9"]` | Resolvers used by the VM instead of your Mac's, so local and VPN names do not leak. At least one. |
+| `dns` | list of IP addresses | `["1.1.1.1", "9.9.9.9"]` | Resolvers used by the VM instead of your Mac's, so local and VPN names do not leak. At least one, no duplicates. Loopback, `0.0.0.0` and multicast addresses are rejected; local-network addresses (`192.168.x.x`, `10.x.x.x`, …) are rejected while `block_lan = true`. |
 
 ### `[tools]`: installed in the base VM
 
@@ -57,7 +57,7 @@ The defaults are checked too: on a Mac with fewer than 4 CPUs or 6 GiB of RAM, s
 | `neovim` | boolean | `false` | Copy your `~/.config/nvim`, with the same Neovim release and plugin versions as your Mac |
 | `starship` | boolean | `false` | Copy your Starship config |
 | `shell` | `"bash"` or `"zsh"` | `"bash"` | Login shell in the VM (zsh adds autosuggestions and syntax highlighting) |
-| `nvim_extras` | list of strings | `[]` | LazyVim extras enabled only inside the VM, e.g. `"lang.typescript"`. Lowercase letters, digits, `.`, `_`, `-` |
+| `nvim_extras` | list of strings | `[]` | LazyVim extras enabled only inside the VM, e.g. `"lang.typescript"`. Must start with a lowercase letter; only lowercase letters, digits, `.`, `_`, `-`; at most 100 characters; no duplicates |
 | `clipboard` | boolean | `false` | Copy from the VM to your Mac clipboard (OSC 52). The VM never reads your clipboard |
 
 Nothing personal is copied unless you turn it on.

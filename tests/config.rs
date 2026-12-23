@@ -233,3 +233,78 @@ fn host_limits_are_detected_on_this_machine() {
     assert!(host.cpus >= 1);
     assert!(host.memory_gib >= 1);
 }
+
+#[test]
+fn unusable_dns_resolvers_are_invalid() {
+    for ip in ["127.0.0.1", "0.0.0.0", "224.0.0.1", "::1"] {
+        let mut config = Config::default();
+        config.network.dns = vec![ip.parse().unwrap()];
+        let msg = invalid(&config);
+        assert!(
+            msg.contains(ip) && msg.contains("not a usable resolver"),
+            "{msg}"
+        );
+    }
+}
+
+#[test]
+fn local_dns_resolvers_depend_on_block_lan() {
+    for ip in [
+        "192.168.1.1",
+        "10.0.0.53",
+        "172.16.0.1",
+        "169.254.1.1",
+        "100.64.0.1",
+        "fd00::1",
+    ] {
+        let mut config = Config::default();
+        config.network.dns = vec![ip.parse().unwrap()];
+        let msg = invalid(&config);
+        assert!(msg.contains(ip) && msg.contains("block_lan"), "{msg}");
+        config.network.block_lan = false;
+        config.validate(&HOST, &origin()).unwrap();
+    }
+}
+
+#[test]
+fn duplicates_are_invalid() {
+    let mut config = Config::default();
+    config.network.dns = vec!["1.1.1.1".parse().unwrap(), "1.1.1.1".parse().unwrap()];
+    assert!(invalid(&config).contains("listed twice"));
+    let parsed = Config::parse(
+        "[personal]\nnvim_extras = [\"lang.go\", \"lang.go\"]\n",
+        &origin(),
+    )
+    .unwrap();
+    let msg = invalid(&parsed);
+    assert!(
+        msg.contains("personal.nvim_extras") && msg.contains("listed twice"),
+        "{msg}"
+    );
+}
+
+#[test]
+fn nvim_extra_rules_are_explained() {
+    let (_, msg) = parse_error("[personal]\nnvim_extras = [\"1lang\"]\n");
+    assert!(msg.contains("start with a lowercase letter"), "{msg}");
+    let long = format!("[personal]\nnvim_extras = [\"{}\"]\n", "a".repeat(101));
+    let (_, msg) = parse_error(&long);
+    assert!(msg.contains("at most 100"), "{msg}");
+}
+
+#[test]
+fn unreadable_file_is_an_error_not_defaults() {
+    // A directory exists but cannot be read as a file: never fall back to defaults.
+    let dir = fixture("");
+    match config::load(&dir, &HOST) {
+        Err(Error::Read { path, .. }) => assert_eq!(path, dir),
+        other => panic!("expected a read error, got {other:?}"),
+    }
+}
+
+#[test]
+fn parse_error_columns_count_characters_not_bytes() {
+    let (line, msg) = parse_error("# configuración\n[vm]\ncpus = \"ñ\"\n");
+    assert_eq!(line, 3);
+    assert!(msg.contains(":3:8:"), "{msg}");
+}
