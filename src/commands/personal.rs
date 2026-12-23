@@ -286,7 +286,8 @@ fn neovim(
     personal: &PersonalConfig,
     host: &HostSetup,
 ) -> Result<()> {
-    // Already checked by `preflight`; this is the same single source of truth.
+    // `preflight` already ran this check; repeating it is deliberate, so this step stays safe even
+    // for a caller that skips the preflight. Same single source of truth.
     let (version, config_dir) = host.neovim_source()?;
     let arch = match engine
         .exec(base, &["uname", "-m"], None)?

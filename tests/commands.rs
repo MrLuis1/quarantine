@@ -518,8 +518,27 @@ mod init {
     }
 
     #[test]
+    fn a_non_release_neovim_is_refused_before_touching_vms() {
+        let host = commands::HostSetup {
+            nvim_version: Some("v0.13.0-dev+1234".into()),
+            nvim_config: Some("/Users/me/.config/nvim".into()),
+            ..commands::HostSetup::default()
+        };
+        assert!(preflight_error(&host).contains("unexpected Neovim version"));
+    }
+
+    #[test]
     fn neovim_markers_are_detected_from_a_real_directory() {
+        /// Removes the directory even when an assertion fails.
+        struct TempDir(std::path::PathBuf);
+        impl Drop for TempDir {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
         let root = std::env::temp_dir().join(format!("quarantine-nvim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _cleanup = TempDir(root.clone());
         let lazyvim = root.join("lazyvim");
         let plain = root.join("plain");
         std::fs::create_dir_all(&lazyvim).unwrap();
@@ -537,7 +556,6 @@ mod init {
 
         let host = commands::HostSetup::with_neovim(None, Some(&root.join("missing")));
         assert!(host.nvim_config.is_none());
-        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
