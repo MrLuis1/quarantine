@@ -18,6 +18,21 @@ fn main() -> ExitCode {
         Command::Init { rebuild } => {
             commands::load_config().and_then(|config| commands::init(&engine, ui, &config, rebuild))
         }
+        Command::New {
+            url,
+            name,
+            password_stdin,
+            no_open,
+        } => read_password_stdin(password_stdin).and_then(|password| {
+            let options = commands::NewOptions {
+                url,
+                name,
+                password,
+                open: !no_open,
+            };
+            commands::new(&engine, ui, &TerminalPrompt, options)
+        }),
+        Command::Open { name } => commands::open(&engine, ui, &name),
         Command::List => commands::list(&engine, &mut io::stdout().lock()),
         Command::Stop { name } => commands::stop(&engine, &ui, &name),
         Command::Rm { name, yes } => commands::rm(&engine, &ui, &TerminalPrompt, &name, yes),
@@ -29,6 +44,18 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// With `--password-stdin`, the first line of stdin (without its line break) is the password.
+fn read_password_stdin(enabled: bool) -> commands::Result<commands::PasswordSource> {
+    if !enabled {
+        return Ok(commands::PasswordSource::Prompt);
+    }
+    let mut line = String::new();
+    io::stdin().read_line(&mut line)?;
+    let password = line.strip_suffix('\n').unwrap_or(&line);
+    let password = password.strip_suffix('\r').unwrap_or(password);
+    Ok(commands::PasswordSource::Given(password.to_owned()))
 }
 
 #[cfg(test)]

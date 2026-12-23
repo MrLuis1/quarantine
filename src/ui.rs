@@ -13,6 +13,13 @@ pub trait Prompt {
     ///
     /// When there is no terminal to ask on, or reading fails.
     fn confirm(&self, question: &str) -> io::Result<bool>;
+
+    /// Reads a secret without echoing it.
+    ///
+    /// # Errors
+    ///
+    /// When there is no terminal to ask on, or reading fails.
+    fn password(&self, prompt: &str) -> io::Result<String>;
 }
 
 /// Prompts on the controlling terminal; refuses when stdin is not a terminal.
@@ -36,6 +43,15 @@ impl Prompt for TerminalPrompt {
             answer.trim().to_ascii_lowercase().as_str(),
             "y" | "yes"
         ))
+    }
+
+    fn password(&self, prompt: &str) -> io::Result<String> {
+        if !io::stdin().is_terminal() {
+            return Err(io::Error::other(
+                "no terminal to read the password from; use --password-stdin",
+            ));
+        }
+        rpassword::prompt_password(prompt)
     }
 }
 

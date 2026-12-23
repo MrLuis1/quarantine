@@ -360,3 +360,17 @@ fn a_vm_without_recorded_firewall_settings_fails() {
     let report = policy::inspect(&engine, &name(), Role::Base).unwrap();
     failed_because(&report, Check::FirewallLoaded, "expected firewall settings");
 }
+
+#[test]
+fn sudo_rs_refusal_also_counts_as_a_password() {
+    let report = sandbox_with(
+        exec(0, FIREWALL_OK),
+        exec(1, ""),
+        exec(1, ""),
+        exec_err(1, "", "sudo: interactive authentication is required"),
+    );
+    assert_eq!(
+        outcome(&report.findings, Check::SudoNeedsPassword),
+        &Outcome::Pass
+    );
+}

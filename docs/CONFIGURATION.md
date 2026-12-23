@@ -96,5 +96,6 @@ These protections are fixed. There is no key for them, so they cannot be turned 
 Status: the VM template enforces these settings (verified on a real VM). The isolation guard
 re-checks them from the configuration Lima resolved for the VM and from inside the running guest
 (firewall loaded, no host filesystem mounted, no SSH agent, `sudo` needs a password) and refuses
-a VM that fails any check (verified on a real VM). The commands that call the guard and set the
-per-VM `sudo` password are not built yet.
+a VM that fails any check. `quarantine init` runs the guard on the base, `quarantine new` sets the
+sandbox's own `sudo` password and runs the guard before cloning anything, and `quarantine open`
+runs it again every time (all verified on real VMs).

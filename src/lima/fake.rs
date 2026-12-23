@@ -67,6 +67,13 @@ pub enum Call {
         /// Template YAML.
         template_yaml: String,
     },
+    /// [`VmEngine::shell`].
+    Shell {
+        /// Instance.
+        name: InstanceName,
+        /// Starting directory.
+        workdir: String,
+    },
 }
 
 /// A scripted successful answer.
@@ -231,6 +238,14 @@ impl VmEngine for FakeEngine {
         self.unit(Call::Validate {
             template_yaml: template_yaml.to_owned(),
         })
+    }
+
+    fn shell(&self, name: &InstanceName, workdir: &str) -> Result<Option<i32>> {
+        self.unit(Call::Shell {
+            name: name.clone(),
+            workdir: workdir.to_owned(),
+        })
+        .map(|()| Some(0))
     }
 }
 

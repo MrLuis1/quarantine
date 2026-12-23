@@ -176,6 +176,28 @@ impl VmEngine for Limactl {
         Ok(())
     }
 
+    fn shell(&self, name: &InstanceName, workdir: &str) -> Result<Option<i32>> {
+        // Attached to the user's terminal: stdin, stdout and stderr are inherited.
+        let workdir = format!("--workdir={workdir}");
+        let args = args(["shell", workdir.as_str(), name.as_str()]);
+        let status = Command::new(&self.binary)
+            .args(&args)
+            .status()
+            .map_err(|source| {
+                if source.kind() == io::ErrorKind::NotFound {
+                    Error::NotInstalled {
+                        binary: self.binary.clone(),
+                    }
+                } else {
+                    Error::Spawn {
+                        command: self.describe(&args),
+                        source,
+                    }
+                }
+            })?;
+        Ok(status.code())
+    }
+
     fn exec(&self, name: &InstanceName, argv: &[&str], stdin: Option<&[u8]>) -> Result<ExecOutput> {
         if argv.is_empty() {
             return Err(Error::EmptyCommand);

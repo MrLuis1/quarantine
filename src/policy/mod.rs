@@ -377,7 +377,10 @@ fn check_guest(
         let sudo = engine.exec(name, &["sudo", "-n", "true"], None)?;
         let outcome = if sudo.success() {
             Outcome::Fail("sudo runs without a password".to_owned())
-        } else if text(&sudo.stderr).contains("a password is required") {
+        } else if SUDO_NEEDS_AUTH
+            .iter()
+            .any(|m| text(&sudo.stderr).contains(m))
+        {
             Outcome::Pass
         } else {
             probe_failed("sudo -n true", &sudo)
@@ -420,6 +423,13 @@ fn firewall_rules(rules: &str, config: &Value) -> Outcome {
     }
     Outcome::Pass
 }
+
+/// What `sudo -n` prints when it refuses for lack of a password: classic sudo, and sudo-rs
+/// (the default in recent Ubuntu releases).
+const SUDO_NEEDS_AUTH: [&str; 2] = [
+    "a password is required",
+    "interactive authentication is required",
+];
 
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim().to_owned()

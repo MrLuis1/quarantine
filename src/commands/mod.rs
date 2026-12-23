@@ -5,6 +5,7 @@
 
 mod init;
 mod names;
+mod sandbox;
 
 use std::io::{self, Write};
 
@@ -15,6 +16,9 @@ pub use init::init;
 pub use names::{
     BASE_INSTANCE, BASE_NAME, INSTANCE_PREFIX, MAX_NAME_LEN, base_instance, display_name,
     sandbox_instance,
+};
+pub use sandbox::{
+    MAX_PASSWORD_LEN, MAX_URL_LEN, MIN_PASSWORD_LEN, NewOptions, PasswordSource, RepoUrl, new, open,
 };
 
 /// Result alias for [`Error`].
@@ -53,6 +57,28 @@ pub enum Error {
     /// The first-boot setup of a VM failed.
     #[error("provisioning failed: {0}")]
     Provisioning(String),
+    /// `new` needs the base VM.
+    #[error("there is no base VM yet; build it with `quarantine init`")]
+    NoBase,
+    /// `new` would overwrite a sandbox.
+    #[error(
+        "a sandbox named {0:?} already exists; open it with `quarantine open {0}` or pick another --name"
+    )]
+    SandboxExists(String),
+    /// The repository URL is not acceptable.
+    #[error("invalid repository URL {url:?}: {reason}")]
+    InvalidUrl {
+        /// The rejected URL.
+        url: String,
+        /// Why.
+        reason: String,
+    },
+    /// The sandbox password is not acceptable.
+    #[error("invalid sandbox password: {0}")]
+    InvalidPassword(String),
+    /// `git clone` failed inside the sandbox.
+    #[error("git clone failed inside the sandbox: {0}")]
+    CloneFailed(String),
     /// Terminal or output I/O failed.
     #[error(transparent)]
     Io(#[from] io::Error),
