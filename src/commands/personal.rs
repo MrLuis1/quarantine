@@ -30,6 +30,10 @@ pub struct HostSetup {
     pub nvim_config: Option<PathBuf>,
     /// The host Neovim release, such as `v0.12.6`.
     pub nvim_version: Option<String>,
+    /// The Neovim configuration pins plugins with lazy.nvim (`lazy-lock.json` exists).
+    pub nvim_uses_lazy: bool,
+    /// The Neovim configuration is LazyVim (`lazyvim.json` exists), so extras can be enabled.
+    pub nvim_uses_lazyvim: bool,
 }
 
 impl HostSetup {
@@ -48,6 +52,12 @@ impl HostSetup {
         Self {
             terminfo: terminfo_source(),
             starship_config,
+            nvim_uses_lazy: nvim_config
+                .as_ref()
+                .is_some_and(|d| d.join("lazy-lock.json").is_file()),
+            nvim_uses_lazyvim: nvim_config
+                .as_ref()
+                .is_some_and(|d| d.join("lazyvim.json").is_file()),
             nvim_config,
             nvim_version: nvim_version(),
         }
@@ -117,6 +127,37 @@ fn terminfo_source() -> Option<Vec<u8>> {
         }
     }
     None
+}
+
+/// Checks, before any VM is touched, that what `[personal]` asks for exists on this Mac.
+/// quarantine never installs something you did not ask for to fill a gap.
+///
+/// # Errors
+///
+/// [`Error::Provisioning`] explaining what is missing.
+pub(super) fn preflight(personal: &PersonalConfig, host: &HostSetup) -> Result<()> {
+    if !personal.neovim {
+        return Ok(());
+    }
+    let missing = |what: &str| {
+        Err(Error::Provisioning(format!(
+            "personal.neovim is on, but {what} was not found on this Mac; install and configure \
+             Neovim first, or set personal.neovim = false"
+        )))
+    };
+    match (&host.nvim_version, &host.nvim_config) {
+        (None, _) => return missing("Neovim (`nvim --version`)"),
+        (_, None) => return missing("its configuration (~/.config/nvim)"),
+        _ => {}
+    }
+    if !personal.nvim_extras.is_empty() && !host.nvim_uses_lazyvim {
+        return Err(Error::Provisioning(
+            "personal.nvim_extras needs a LazyVim configuration (~/.config/nvim/lazyvim.json was \
+             not found); remove the extras or use LazyVim"
+                .to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 /// Applies the terminal integration and the `[personal]` settings to the running base VM.
@@ -267,6 +308,10 @@ fn neovim(
 
     vm_only_settings(engine, ui, base, personal)?;
 
+    if !host.nvim_uses_lazy {
+        // Not a lazy.nvim configuration: it is copied as is, nothing else is installed.
+        return Ok(());
+    }
     ui.step("Installing your plugins at the versions in lazy-lock.json");
     // `restore`, never `sync`: sync would update past the lockfile (a lab lesson).
     let plugins = engine.exec(

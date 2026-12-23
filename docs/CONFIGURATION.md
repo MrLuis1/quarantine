@@ -60,8 +60,11 @@ The defaults are checked too: on a Mac with fewer than 4 CPUs or 6 GiB of RAM, s
 | `nvim_extras` | list of strings | `[]` | LazyVim extras enabled only inside the VM, e.g. `"lang.typescript"`. Must start with a lowercase letter; only lowercase letters, digits, `.`, `_`, `-`; at most 100 characters; no duplicates |
 | `clipboard` | boolean | `false` | Copy from the VM to your Mac clipboard (OSC 52). The VM never reads your clipboard |
 
-Nothing personal is copied unless you turn it on. `clipboard` and `nvim_extras` require
-`neovim = true` (otherwise the configuration is rejected).
+Nothing personal is copied unless you turn it on, and quarantine never installs something you did
+not ask for to fill a gap: with `neovim = true`, Neovim and `~/.config/nvim` must exist on your
+Mac, and `nvim_extras` needs a LazyVim configuration. Otherwise `quarantine init` stops before
+touching any VM and says what is missing. `clipboard` and `nvim_extras` require `neovim = true`.
+A Neovim configuration that does not use lazy.nvim is copied as is.
 
 The personal setup is applied to the base VM by `quarantine init` and recorded in it, so
 `quarantine doctor` warns when you change it and the base needs `quarantine init --rebuild`.

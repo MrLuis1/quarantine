@@ -356,6 +356,8 @@ mod init {
         let host = commands::HostSetup {
             nvim_version: Some("v0.12.6".into()),
             nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_uses_lazy: true,
+            nvim_uses_lazyvim: true,
             ..commands::HostSetup::default()
         };
         let engine = FakeEngine::new()
@@ -424,12 +426,71 @@ mod init {
     }
 
     #[test]
+    fn extras_need_a_lazyvim_configuration_and_fail_before_touching_vms() {
+        let mut config = Config::default();
+        config.personal.neovim = true;
+        config.personal.nvim_extras = Config::parse(
+            "[personal]\nneovim = true\nnvim_extras = [\"lang.go\"]\n",
+            "t.toml".as_ref(),
+        )
+        .unwrap()
+        .personal
+        .nvim_extras;
+        let host = commands::HostSetup {
+            nvim_version: Some("v0.12.6".into()),
+            nvim_config: Some("/Users/me/.config/nvim".into()),
+            ..commands::HostSetup::default()
+        };
+        let engine = FakeEngine::new().respond(version()).respond(listed(&[]));
+        let err = commands::init(&engine, Ui::new(), &config, &host, false).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("nvim_extras needs a LazyVim configuration"),
+            "{err}"
+        );
+        assert_eq!(engine.calls().len(), 2, "nothing was created");
+    }
+
+    #[test]
+    fn a_plain_neovim_configuration_is_copied_without_plugin_steps() {
+        let mut config = Config::default();
+        config.personal.neovim = true;
+        let host = commands::HostSetup {
+            nvim_version: Some("v0.12.6".into()),
+            nvim_config: Some("/Users/me/.config/nvim".into()),
+            ..commands::HostSetup::default()
+        };
+        let engine = FakeEngine::new()
+            .respond(version())
+            .respond(listed(&[]))
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(Response::Unit)
+            .respond(exec(0, ""))
+            .respond(exec(0, "aarch64\n"))
+            .respond(exec(0, ""))
+            .respond(exec(0, ""))
+            .respond(exec(0, "/home/quarantine.guest"))
+            .respond(Response::Unit) // copy config
+            .respond(running_base())
+            .respond(exec(0, FIREWALL_OK))
+            .respond(exec(1, ""))
+            .respond(exec(1, ""))
+            .respond(Response::Unit);
+        commands::init(&engine, Ui::new(), &config, &host, false).unwrap();
+        assert_eq!(engine.remaining(), 0);
+        assert!(!format!("{:?}", engine.calls()).contains("Lazy!"));
+    }
+
+    #[test]
     fn a_failed_plugin_restore_fails_init() {
         let mut config = Config::default();
         config.personal.neovim = true;
         let host = commands::HostSetup {
             nvim_version: Some("v0.12.6".into()),
             nvim_config: Some("/Users/me/.config/nvim".into()),
+            nvim_uses_lazy: true,
+            nvim_uses_lazyvim: true,
             ..commands::HostSetup::default()
         };
         let engine = FakeEngine::new()
@@ -473,13 +534,7 @@ mod init {
     fn neovim_without_it_on_the_host_is_a_clear_error() {
         let mut config = Config::default();
         config.personal.neovim = true;
-        let engine = FakeEngine::new()
-            .respond(version())
-            .respond(listed(&[]))
-            .respond(Response::Unit)
-            .respond(Response::Unit)
-            .respond(Response::Unit)
-            .respond(exec(0, ""));
+        let engine = FakeEngine::new().respond(version()).respond(listed(&[]));
         let err = commands::init(
             &engine,
             Ui::new(),
@@ -490,9 +545,10 @@ mod init {
         .unwrap_err();
         assert!(
             err.to_string()
-                .contains("Neovim or ~/.config/nvim was not found"),
+                .contains("Neovim (`nvim --version`) was not found on this Mac"),
             "{err}"
         );
+        assert_eq!(engine.calls().len(), 2, "nothing was created");
     }
 
     #[test]

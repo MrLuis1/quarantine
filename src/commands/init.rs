@@ -33,6 +33,9 @@ pub fn init(
         return Err(Error::BaseExists);
     }
 
+    // What the personal setup needs must exist on this Mac before any VM is touched.
+    super::personal::preflight(&config.personal, host)?;
+
     // Validate before touching an existing base, so a bad template never leaves you without one.
     let rendered = template::render(config);
     engine.validate(&rendered)?;
