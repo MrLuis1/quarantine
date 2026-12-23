@@ -67,9 +67,9 @@ pub fn list(engine: &dyn VmEngine, out: &mut dyn Write) -> Result<()> {
         };
         let row = (name.to_owned(), status_label(&instance.status));
         if name == BASE_NAME {
-            base = Some(row)
+            base = Some(row);
         } else {
-            sandboxes.push(row)
+            sandboxes.push(row);
         }
     }
     sandboxes.sort();
