@@ -69,32 +69,6 @@ cargo install --path . --locked
 This puts `quarantine` and its short alias `qtine` in `~/.cargo/bin`, which rustup adds to your
 `PATH`. Both are the same program: `qtine new <url>` is `quarantine new <url>`.
 
-## Usage
-
-```sh
-quarantine init                    # build the base VM (once, a few minutes)
-quarantine new <https-url>         # sandbox + repository; asks for the sandbox's sudo password
-quarantine open <name>             # shell in the sandbox's repository (re-checks isolation)
-quarantine list                    # base and sandboxes with their status
-quarantine stop <name>             # stop a sandbox, keeping its data
-quarantine rm <name>               # delete a sandbox and everything in it
-quarantine doctor [name]           # read-only diagnosis of everything, or of one VM
-quarantine init --rebuild          # rebuild the base after changing the configuration
-```
-
-Inside a sandbox:
-
-- Review the project before running anything: `package.json` scripts, `Makefile`, hooks.
-- Install system packages (`sudo apt ...`) **before** running project code.
-- If the repository has git submodules, `quarantine new` says so; review `.gitmodules`, then
-  run `git submodule update --init --recursive`.
-- Apps you start are reachable on your computer at `http://localhost:<port>`. Open them in a private
-  window.
-- `exit` returns to your computer; the sandbox keeps running until `quarantine stop`.
-
-`quarantine new` options: `--name <name>`, `--no-open`, and `--password-stdin` (read the
-password from stdin, for scripts).
-
 ## Configuration (optional)
 
 quarantine works without any configuration file and **never creates one**: without it, every VM
@@ -131,6 +105,32 @@ quarantine doctor           # warns if the base no longer matches your configura
 `~/.config` is a hidden folder: in Finder press `Cmd + Shift + G` and type
 `~/.config/quarantine`. Every key, its default and its limits are in
 [docs/CONFIGURATION.md](docs/CONFIGURATION.md). The isolation itself is not configurable.
+
+## Usage
+
+```sh
+quarantine init                    # build the base VM (once, a few minutes)
+quarantine new <https-url>         # sandbox + repository; asks for the sandbox's sudo password
+quarantine open <name>             # shell in the sandbox's repository (re-checks isolation)
+quarantine list                    # base and sandboxes with their status
+quarantine stop <name>             # stop a sandbox, keeping its data
+quarantine rm <name>               # delete a sandbox and everything in it
+quarantine doctor [name]           # read-only diagnosis of everything, or of one VM
+quarantine init --rebuild          # rebuild the base after changing the configuration
+```
+
+Inside a sandbox:
+
+- Review the project before running anything: `package.json` scripts, `Makefile`, hooks.
+- Install system packages (`sudo apt ...`) **before** running project code.
+- If the repository has git submodules, `quarantine new` says so; review `.gitmodules`, then
+  run `git submodule update --init --recursive`.
+- Apps you start are reachable on your computer at `http://localhost:<port>`. Open them in a private
+  window.
+- `exit` returns to your computer; the sandbox keeps running until `quarantine stop`.
+
+`quarantine new` options: `--name <name>`, `--no-open`, and `--password-stdin` (read the
+password from stdin, for scripts).
 
 ## How it works
 
