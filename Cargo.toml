@@ -1,0 +1,33 @@
+[package]
+name = "quarantine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Disposable, isolated VMs to clone, test and run third-party projects away from your real machine."
+license = "MIT"
+readme = "README.md"
+publish = false
+
+[dependencies]
+clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context", "color"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+print_stderr = "warn"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
