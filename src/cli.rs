@@ -45,7 +45,7 @@ pub enum Command {
         /// Sandbox name, as shown by `quarantine list`.
         name: String,
     },
-    /// Diagnose Lima, the configuration and the isolation of every VM (changes nothing).
+    /// Diagnose Lima, the configuration and the isolation of every VM, or of one (changes nothing).
     Doctor {
         /// Check only this VM: a sandbox name or `base`.
         name: Option<String>,

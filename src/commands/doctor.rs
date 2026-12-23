@@ -56,8 +56,8 @@ impl Report<'_> {
 ///
 /// # Errors
 ///
-/// [`Error::Unhealthy`] when at least one check failed (warnings alone do not fail),
-/// [`Error::NotFound`] when `only` names no quarantine VM, and [`Error::Io`] if writing fails.
+/// [`Error::Unhealthy`] when at least one check failed (warnings alone do not fail; a name in
+/// `only` that matches no VM is a failure), and [`Error::Io`] if writing fails.
 pub fn doctor(
     engine: &dyn VmEngine,
     out: &mut dyn Write,
@@ -135,7 +135,11 @@ pub fn doctor(
             if let Some(wanted) = only
                 && !matched
             {
-                return Err(Error::NotFound(wanted.to_owned()));
+                // Reported like any other finding, so earlier failures and the summary still show.
+                report.line(
+                    Level::Fail,
+                    &format!("There is no VM named {wanted:?}; see `quarantine list`"),
+                )?;
             }
             if only.is_none() && !base_seen {
                 report.line(

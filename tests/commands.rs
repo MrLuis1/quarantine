@@ -1025,11 +1025,12 @@ mod doctor {
     #[test]
     fn an_unknown_name_is_not_found() {
         let engine = FakeEngine::new().respond(version()).respond(three_vms());
-        let (result, _) = run_only(&engine, Ok(Config::default()), Some("ghost"));
+        let (result, out) = run_only(&engine, Ok(Config::default()), Some("ghost"));
         assert!(
-            matches!(result, Err(Error::NotFound(ref n)) if n == "ghost"),
-            "{result:?}"
+            out.contains("✗ There is no VM named \"ghost\"") && out.contains("1 problem(s)"),
+            "{out}"
         );
+        assert!(matches!(result, Err(Error::Unhealthy(1))), "{result:?}");
     }
 
     #[test]
