@@ -7,4 +7,5 @@
 
 pub mod config;
 pub mod lima;
+pub mod policy;
 pub mod template;

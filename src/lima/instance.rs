@@ -58,6 +58,10 @@ pub struct Instance {
     /// Disk size in bytes (0 if not reported).
     #[serde(default)]
     pub disk: u64,
+    /// The instance configuration as resolved by Lima (defaults applied), kept untyped so
+    /// callers such as `policy` read exactly what Lima will use. `Null` if not reported.
+    #[serde(default)]
+    pub config: serde_json::Value,
 }
 
 /// Parses `limactl list --json` output.

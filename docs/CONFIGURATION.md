@@ -93,5 +93,8 @@ These protections are fixed. There is no key for them, so they cannot be turned 
 | Dependencies and submodules are never installed or fetched automatically | You review the project before any of its code runs |
 | Each VM asks for its own `sudo` password when created | Code running as your user cannot silently become root |
 
-Status: the VM template enforces these settings and was verified on a real VM (T4). The checks
-before opening a VM (T5) and the per-VM `sudo` password set on creation (T6) are not built yet.
+Status: the VM template enforces these settings (verified on a real VM). The isolation guard
+re-checks them from the configuration Lima resolved for the VM and from inside the running guest
+(firewall loaded, no host filesystem mounted, no SSH agent, `sudo` needs a password) and refuses
+a VM that fails any check (verified on a real VM). The commands that call the guard and set the
+per-VM `sudo` password are not built yet.
