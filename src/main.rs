@@ -33,7 +33,7 @@ fn main() -> ExitCode {
             commands::new(&engine, ui, &TerminalPrompt, options)
         }),
         Command::Open { name } => commands::open(&engine, ui, &name),
-        Command::Doctor => quarantine::config::default_path_from_env()
+        Command::Doctor { name } => quarantine::config::default_path_from_env()
             .map_err(commands::Error::from)
             .and_then(|path| {
                 commands::doctor(
@@ -41,6 +41,7 @@ fn main() -> ExitCode {
                     &mut io::stdout().lock(),
                     &path,
                     commands::load_config(),
+                    name.as_deref(),
                 )
             }),
         Command::List => commands::list(&engine, &mut io::stdout().lock()),

@@ -46,7 +46,10 @@ pub enum Command {
         name: String,
     },
     /// Diagnose Lima, the configuration and the isolation of every VM (changes nothing).
-    Doctor,
+    Doctor {
+        /// Check only this VM: a sandbox name or `base`.
+        name: Option<String>,
+    },
     /// List the base VM and every sandbox with its status.
     #[command(visible_alias = "ls")]
     List,

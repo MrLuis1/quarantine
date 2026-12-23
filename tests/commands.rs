@@ -842,12 +842,21 @@ mod doctor {
     }
 
     fn run(engine: &FakeEngine, config: Result<Config, Error>) -> (Result<(), Error>, String) {
+        run_only(engine, config, None)
+    }
+
+    fn run_only(
+        engine: &FakeEngine,
+        config: Result<Config, Error>,
+        only: Option<&str>,
+    ) -> (Result<(), Error>, String) {
         let mut out = Vec::new();
         let result = commands::doctor(
             engine,
             &mut out,
             Path::new("/nonexistent/config.toml"),
             config,
+            only,
         );
         (result, String::from_utf8(out).unwrap())
     }
@@ -967,6 +976,62 @@ mod doctor {
         );
     }
 
+    fn three_vms() -> Response {
+        let mut weak = with_config("quarantine-weak", "Stopped", &Config::default());
+        weak.config["mounts"] = serde_json::json!([{ "location": "~" }]);
+        Response::List(vec![
+            with_config("quarantine-base", "Stopped", &Config::default()),
+            with_config("quarantine-good", "Stopped", &Config::default()),
+            weak,
+        ])
+    }
+
+    #[test]
+    fn one_sandbox_can_be_checked_alone() {
+        let engine = FakeEngine::new().respond(version()).respond(three_vms());
+        let (result, out) = run_only(&engine, Ok(Config::default()), Some("good"));
+        result.unwrap();
+        assert!(out.contains("✓ sandbox good is isolated"), "{out}");
+        assert!(!out.contains("weak") && !out.contains("base VM"), "{out}");
+        assert!(out.contains("✓ Lima 2.3.1"), "engine still checked: {out}");
+    }
+
+    #[test]
+    fn checking_one_vm_ignores_problems_in_others() {
+        let engine = FakeEngine::new().respond(version()).respond(three_vms());
+        let (result, _) = run_only(&engine, Ok(Config::default()), Some("good"));
+        assert!(result.is_ok());
+        let engine = FakeEngine::new().respond(version()).respond(three_vms());
+        let (result, out) = run_only(&engine, Ok(Config::default()), Some("weak"));
+        assert!(matches!(result, Err(Error::Unhealthy(1))), "{result:?}");
+        assert!(out.contains("sandbox weak is NOT isolated"), "{out}");
+    }
+
+    #[test]
+    fn the_base_can_be_checked_alone_with_its_drift() {
+        let engine = FakeEngine::new().respond(version()).respond(three_vms());
+        let (result, out) = run_only(&engine, Ok(Config::default()), Some("base"));
+        result.unwrap();
+        assert!(
+            out.contains("The base VM matches the current configuration"),
+            "{out}"
+        );
+        assert!(
+            out.contains("✓ base VM is isolated") && !out.contains("sandbox"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn an_unknown_name_is_not_found() {
+        let engine = FakeEngine::new().respond(version()).respond(three_vms());
+        let (result, _) = run_only(&engine, Ok(Config::default()), Some("ghost"));
+        assert!(
+            matches!(result, Err(Error::NotFound(ref n)) if n == "ghost"),
+            "{result:?}"
+        );
+    }
+
     #[test]
     fn an_unsupported_lima_fails() {
         let engine = FakeEngine::new()
@@ -1005,6 +1070,7 @@ mod doctor_unknown {
             &mut out,
             Path::new("/nonexistent"),
             Ok(Config::default()),
+            None,
         );
         let out = String::from_utf8(out).unwrap();
         assert!(matches!(result, Err(Error::Unhealthy(1))), "{result:?}");

@@ -48,20 +48,22 @@ impl Report<'_> {
     }
 }
 
-/// Runs every check, writing one line per finding to `out`.
+/// Runs every check, writing one line per finding to `out`. With `only` (a sandbox name or
+/// `base`), just that VM is checked, plus the engine and the configuration.
 ///
 /// `config` is the result of loading `config_path`; an invalid configuration is reported, not
 /// returned early, so the rest of the diagnosis still runs.
 ///
 /// # Errors
 ///
-/// [`Error::Unhealthy`] when at least one check failed (warnings alone do not fail), and
-/// [`Error::Io`] if writing fails.
+/// [`Error::Unhealthy`] when at least one check failed (warnings alone do not fail),
+/// [`Error::NotFound`] when `only` names no quarantine VM, and [`Error::Io`] if writing fails.
 pub fn doctor(
     engine: &dyn VmEngine,
     out: &mut dyn Write,
     config_path: &Path,
     config: std::result::Result<Config, Error>,
+    only: Option<&str>,
 ) -> Result<()> {
     let mut report = Report {
         out,
@@ -96,10 +98,15 @@ pub fn doctor(
     match engine.list() {
         Ok(instances) => {
             let mut base_seen = false;
+            let mut matched = false;
             for instance in instances {
                 let Some(name) = display_name(&instance.name) else {
                     continue;
                 };
+                if only.is_some_and(|wanted| wanted != name) {
+                    continue;
+                }
+                matched = true;
                 let role = if name == BASE_NAME {
                     Role::Base
                 } else {
@@ -125,7 +132,12 @@ pub fn doctor(
                 }
                 check_isolation(engine, &mut report, name, &instance, role)?;
             }
-            if !base_seen {
+            if let Some(wanted) = only
+                && !matched
+            {
+                return Err(Error::NotFound(wanted.to_owned()));
+            }
+            if only.is_none() && !base_seen {
                 report.line(
                     Level::Warn,
                     "There is no base VM yet; build it with `quarantine init`",
