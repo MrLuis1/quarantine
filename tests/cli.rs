@@ -56,3 +56,20 @@ fn unknown_flag_fails_with_error_on_stderr() {
     );
     assert_eq!(out.stdout, "");
 }
+
+#[test]
+fn password_stdin_without_input_is_rejected_clearly() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_quarantine"))
+        .args([
+            "new",
+            "https://github.com/octocat/Hello-World",
+            "--password-stdin",
+            "--no-open",
+        ])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("stdin is empty"), "{stderr}");
+}

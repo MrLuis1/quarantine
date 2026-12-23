@@ -720,6 +720,54 @@ mod new_and_open {
     }
 
     #[test]
+    fn a_failed_copy_of_the_base_is_cleaned_up() {
+        let engine = FakeEngine::new()
+            .respond(listed(&[("quarantine-base", "Stopped")]))
+            .respond(listed(&[("quarantine-base", "Stopped")]))
+            .fail(quarantine::lima::Error::CommandFailed {
+                command: "limactl clone".into(),
+                code: Some(1),
+                stderr: "disk full".into(),
+            })
+            .respond(Response::Unit); // delete of the partial copy
+        let err = commands::new(
+            &engine,
+            Ui::new(),
+            &Passwords(RefCell::new(vec![])),
+            options(PasswordSource::Given(PASSWORD.into())),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("disk full"), "{err}");
+        assert_eq!(
+            engine.calls().last(),
+            Some(&Call::Delete(iname("quarantine-hello-world")))
+        );
+    }
+
+    #[test]
+    fn an_engine_error_after_the_guard_still_deletes_the_sandbox() {
+        let engine = guard_passes(prepared())
+            .fail(quarantine::lima::Error::CommandFailed {
+                command: "limactl shell".into(),
+                code: Some(255),
+                stderr: "ssh: connection reset".into(),
+            })
+            .respond(Response::Unit); // delete
+        let err = commands::new(
+            &engine,
+            Ui::new(),
+            &Passwords(RefCell::new(vec![])),
+            options(PasswordSource::Given(PASSWORD.into())),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("connection reset"), "{err}");
+        assert_eq!(
+            engine.calls().last(),
+            Some(&Call::Delete(iname("quarantine-hello-world")))
+        );
+    }
+
+    #[test]
     fn open_guards_then_starts_the_shell_in_the_repository() {
         let engine = guard_passes(
             FakeEngine::new().respond(listed(&[("quarantine-hello-world", "Running")])),

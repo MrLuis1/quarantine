@@ -52,7 +52,11 @@ fn read_password_stdin(enabled: bool) -> commands::Result<commands::PasswordSour
         return Ok(commands::PasswordSource::Prompt);
     }
     let mut line = String::new();
-    io::stdin().read_line(&mut line)?;
+    if io::stdin().read_line(&mut line)? == 0 {
+        return Err(commands::Error::InvalidPassword(
+            "--password-stdin was given but stdin is empty".to_owned(),
+        ));
+    }
     let password = line.strip_suffix('\n').unwrap_or(&line);
     let password = password.strip_suffix('\r').unwrap_or(password);
     Ok(commands::PasswordSource::Given(password.to_owned()))

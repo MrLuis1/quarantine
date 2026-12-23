@@ -175,47 +175,31 @@ pub fn new(engine: &dyn VmEngine, ui: Ui, prompt: &dyn Prompt, options: NewOptio
         engine.stop(&base)?;
     }
     ui.step(&format!("Creating sandbox {name} from the base VM"));
-    engine.clone_instance(&base, &instance)?;
-
-    // From here on, any failure deletes the half-made sandbox: it never held third-party code.
-    let prepared = engine
-        .start(&instance)
+    // From the copy until the repository is cloned, any failure deletes the half-made sandbox.
+    // Nothing from the repository has run at that point: it is only cloned, never executed.
+    let built = engine
+        .clone_instance(&base, &instance)
+        .and_then(|()| engine.start(&instance))
         .map_err(Error::from)
         .and_then(|()| set_password(engine, &instance, &password))
         .and_then(|()| {
             ui.step("Checking its isolation");
             Ok(policy::ensure_isolated(engine, &instance, Role::Sandbox)?)
+        })
+        .and_then(|_| {
+            ui.ok("Isolation verified");
+            ui.step(&format!("Cloning {} inside the sandbox", repo.as_str()));
+            clone_repository(engine, &instance, &repo)
         });
-    if let Err(err) = prepared {
-        discard(engine, ui, &instance, &name);
-        return Err(err);
-    }
-    ui.ok("Isolation verified");
+    let dir = match built {
+        Ok(dir) => dir,
+        Err(err) => {
+            discard(engine, ui, &instance, &name);
+            return Err(err);
+        }
+    };
 
-    ui.step(&format!("Cloning {} inside the sandbox", repo.as_str()));
-    let home = guest_home(engine, &instance)?;
-    let dir = format!("{home}/{}", repo.repo());
-    let clone = engine.exec(
-        &instance,
-        &[
-            "git",
-            "-c",
-            "protocol.allow=never",
-            "-c",
-            "protocol.https.allow=always",
-            "clone",
-            "--",
-            repo.as_str(),
-            &dir,
-        ],
-        None,
-    )?;
-    if !clone.success() {
-        discard(engine, ui, &instance, &name);
-        return Err(Error::CloneFailed(
-            String::from_utf8_lossy(&clone.stderr).trim().to_owned(),
-        ));
-    }
+    // Conveniences: a failure here only degrades `open`, so it is reported, not fatal.
     let recorded = engine.exec(
         &instance,
         &[
@@ -226,20 +210,18 @@ pub fn new(engine: &dyn VmEngine, ui: Ui, prompt: &dyn Prompt, options: NewOptio
             repo.repo(),
         ],
         None,
-    )?;
-    if !recorded.success() {
+    );
+    if !recorded.is_ok_and(|r| r.success()) {
         ui.warn(
             "Could not record the repository directory; `open` will start in the home directory",
         );
     }
-    if engine
-        .exec(
-            &instance,
-            &["test", "-f", &format!("{dir}/.gitmodules")],
-            None,
-        )?
-        .success()
-    {
+    let submodules = engine.exec(
+        &instance,
+        &["test", "-f", &format!("{dir}/.gitmodules")],
+        None,
+    );
+    if submodules.is_ok_and(|r| r.success()) {
         ui.warn(
             "This repository has git submodules that were NOT downloaded. Inside the repository, \
              review where they come from, then fetch them:\n    cat .gitmodules\n    git submodule update --init --recursive",
@@ -342,6 +324,38 @@ fn set_password(engine: &dyn VmEngine, instance: &InstanceName, password: &str) 
     }
 }
 
+/// Clones the repository into the guest home and returns the clone directory.
+fn clone_repository(
+    engine: &dyn VmEngine,
+    instance: &InstanceName,
+    repo: &RepoUrl,
+) -> Result<String> {
+    let home = guest_home(engine, instance)?;
+    let dir = format!("{home}/{}", repo.repo());
+    let clone = engine.exec(
+        instance,
+        &[
+            "git",
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "clone",
+            "--",
+            repo.as_str(),
+            &dir,
+        ],
+        None,
+    )?;
+    if clone.success() {
+        Ok(dir)
+    } else {
+        Err(Error::CloneFailed(
+            String::from_utf8_lossy(&clone.stderr).trim().to_owned(),
+        ))
+    }
+}
+
 fn guest_home(engine: &dyn VmEngine, instance: &InstanceName) -> Result<String> {
     let output = engine.exec(instance, &["printenv", "HOME"], None)?;
     let home = String::from_utf8_lossy(&output.stdout).trim().to_owned();
@@ -361,6 +375,8 @@ fn guest_home(engine: &dyn VmEngine, instance: &InstanceName) -> Result<String> 
 /// Deletes a sandbox that failed before any third-party code entered it.
 fn discard(engine: &dyn VmEngine, ui: Ui, instance: &InstanceName, name: &str) {
     match engine.delete(instance) {
+        // A copy that failed early may never have been registered.
+        Err(crate::lima::Error::InstanceNotFound { .. }) => {}
         Ok(()) => ui.warn(&format!("Sandbox {name} was deleted because it could not be prepared")),
         Err(err) => ui.warn(&format!(
             "Sandbox {name} could not be prepared and deleting it failed ({err}); remove it with `quarantine rm {name}`"
